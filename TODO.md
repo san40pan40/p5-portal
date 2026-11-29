@@ -19,6 +19,7 @@ Flash budget: the app partition is 1.5 MB. The firmware now uses 88.9 %. Stop an
   The board checks a new list file before it replaces the old file.
 - [x] Pass C: CPU 160 MHz (about 2 °C cooler, DNS +1 ms), no STA modem sleep, no driver Wi-Fi writes to NVS.
   DNS log without `String`, Guard hook on AP start, `dev.py size`.
+- [x] Batch 1, UI consistency: settings redesign (networks list, scan, Change password), one switch pattern, UI rules in CLAUDE.md, audit fixes on all pages, readable charts.
 - [x] Panel login switch (default off, admin / admin). A password reset turns it off.
 - [x] Simplify pass B: shared page helpers, one upload handler interface, one line splitter, LED activity priority, integer version compare.
 
@@ -26,21 +27,6 @@ Flash budget: the app partition is 1.5 MB. The firmware now uses 88.9 %. Stop an
 Work in batches. One batch = one coder run (or a few, in order), one review, one commit.
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
-
-### Batch 1. UI consistency (in progress)
-Files: `web/page_config.cpp`, `web/web.*`, `web/style.css`, `i18n_strings.h`.
-- [ ] Known networks: saved list first, "Scan for networks" as the main action, "Add" opens a password field for that row only. Manual add stays closed (`<details>`).
-- [ ] Passwords: no "leave empty to keep". Show "Password: saved" and a "Change password" control that opens a required field.
-- [ ] One switch pattern on all pages (`toggleRow`): the switch alone shows the state. No on/off tags or text next to it.
-- [ ] Design audit of all 4 pages (desktop and mobile). Write a short UI checklist into CLAUDE.md.
-- [ ] Charts that you can read at a glance on the status and DNS pages. Files: `web/app.js`, `web/style.css`, `web/page_status.cpp`, `web/page_dns.cpp`.
-  - Constant scales with a meaning: CPU 0–100 %, RAM as "% used" of the total, clients 0–8, signal −90…−30 dBm. No automatic zoom that makes noise look like a big change.
-  - Bands for good / weak / bad. Signal: above −67 dBm good, −67…−75 weak, below −75 bad. CPU above 80 % and RAM above 85 % used: high. The line takes the colour of its band.
-  - Header: the current value in large text plus one word of status ("weak", "high"), and the change against one hour ago.
-  - Light grid with 2–3 value labels, time labels −60 min / −30 min / now. Tap or hover shows the value and the time.
-  - CPU: one line (the higher of the two cores), not two lines.
-  - DNS: bars per minute (allowed and blocked stacked), not lines.
-  - Gaps (restart, uplink lost) show as a shaded gap, not as a line to zero.
 
 ### Batch 2. Logging
 Files: new `log.*`, `/log` page, `main.cpp`, all `Serial.printf` calls, `dev.py`.

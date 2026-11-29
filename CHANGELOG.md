@@ -18,6 +18,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 - Settings, known networks: the saved networks come first. **Scan for networks** is the main action, and **Add** opens a password field for that network only. Manual add is in a closed section.
 - Passwords: the panel shows "Password: saved" and a **Change password** section. An empty field no longer means "keep the password".
 - All pages follow one set of UI rules: one page width, one primary button per card, pager below the list, rare actions in closed sections.
+- Charts: constant scales with good / weak / bad bands, the current value with its unit and a status word, a grid with time labels, a value on hover or tap. CPU shows the busier core. DNS shows bars per minute.
 - Switches: one style on all pages. The switch alone shows the state, with no on/off text next to it.
 - The preset blocklist never blocks github.com or githubusercontent.com, so firmware and list updates always work. The list build stops when the domain count changes by more than 50 %.
 - The panel is in English only. The panel has no language switch now. This makes the firmware 15 KB smaller.

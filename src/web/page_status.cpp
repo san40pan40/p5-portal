@@ -65,10 +65,10 @@ static void handleRoot() {
   p += "</div>";
   // ---- History charts (last hour) ----
   p += histStart("sys", T(HI_LOAD));
-  p += chart("c0,c1", T(HI_CPU), T(HI_CORES));
-  p += chart("ram", T(HI_RAM));
-  p += chart("cl", T(ST_AP_CLIENTS));
-  p += chart("rs", T(ST_ROUTER_SIGNAL));
+  p += chart("cpu", T(HI_CPU), " %", "0,100", "80", T(HI_HIGH));
+  p += chart("ram", T(HI_RAM), " %", "0,100", "85", T(HI_HIGH));
+  p += chart("cl", T(ST_AP_CLIENTS), "", "0,8");
+  p += chart("rs", T(ST_ROUTER_SIGNAL), " dBm", "-90,-30", "-67,-75", T(HI_WEAK));
   p += "</div></section><div class=cols>";
   flushPage(p);
 

@@ -55,9 +55,9 @@ static void handleDns() {
   p += "</div>";
   // ---- History charts (last hour) ----
   p += histStart("dns", T(HI_DNS));
-  p += chart("q,b", T(HI_QUERIES), T(HI_QB), true);
-  p += chart("x", T(DNS_FAILED), "", true);
-  p += chart("ms", T(HI_UPMS));
+  p += chart("q,b", T(HI_QUERIES), T(HI_PERMIN), "0,10", "", "", true, T(HI_QB));
+  p += chart("x", T(DNS_FAILED), T(HI_PERMIN), "0,10", "", "", true);
+  p += chart("ms", T(HI_UPMS), " ms", "0,100");
   p += "</div></section>";
   flush(true);
 

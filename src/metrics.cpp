@@ -95,15 +95,18 @@ void loop() {
   upMs = dns.statUpMs; upN = dns.statUpN;
 }
 
-// Value of series k (SERIES order) in sample i (0 = newest); INT32_MIN = no value (null)
-static const char *const SERIES[2][5] = {{"c0", "c1", "ram", "cl", "rs"}, {"q", "b", "x", "ms", nullptr}};
+// Value of series k (SERIES order) in sample i (0 = newest); INT32_MIN = no value (null).
+// cpu = the higher load of the two cores; ram = % of the internal heap in use.
+static const char *const SERIES[2][4] = {{"cpu", "ram", "cl", "rs"}, {"q", "b", "x", "ms"}};
 static int32_t value(bool isDns, int k, int i) {
   if (isDns) {
     const DnsSample &s = dnsH.at(i);
     return k == 0 ? s.q : k == 1 ? s.b : k == 2 ? s.x : s.ms == NO_MS ? INT32_MIN : s.ms;
   }
+  static const uint32_t totalKb = heap_caps_get_total_size(MALLOC_CAP_INTERNAL) / 1024;
   const SysSample &s = sys.at(i);
-  return k == 0 ? s.c0 : k == 1 ? s.c1 : k == 2 ? s.heap : k == 3 ? s.cl : s.rs ? s.rs : INT32_MIN;
+  if (k == 1) return s.heap >= totalKb ? 0 : 100 - s.heap * 100 / totalKb;
+  return k == 0 ? max(s.c0, s.c1) : k == 2 ? s.cl : s.rs ? s.rs : INT32_MIN;
 }
 
 // {"iv":10,"n":count,"<key>":[oldest..newest],...}; the last element is "now".
@@ -112,7 +115,7 @@ void writeHist(bool isDns, void (*out)(const char *, size_t)) {
   char o[1100];
   int cnt = isDns ? dnsH.count() : sys.count();
   int n = snprintf(o, sizeof(o), "{\"iv\":%d,\"n\":%d", INTERVAL_S, cnt);
-  for (int k = 0; k < 5 && SERIES[isDns][k]; k++) {
+  for (int k = 0; k < 4; k++) {
     n += snprintf(o + n, sizeof(o) - n, ",\"%s\":[", SERIES[isDns][k]);
     for (int i = cnt - 1; i >= 0; i--) {
       if (n > 1000) { out(o, n); n = 0; }

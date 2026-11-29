@@ -261,13 +261,16 @@ String tile(const String &value, const String &label, const char *cls, const cha
 }
 
 String histStart(const char *set, const char *title) {
-  return card(title, (String(" data-hist=") + set + " data-a='" + T(HI_AGO) + "' data-b='" + T(HI_NOW) + "'").c_str()) +
+  return card(title, (String(" data-hist=") + set + " data-n='" + T(HI_NOW) + "' data-m='" + T(HI_MIN) +
+                      "' data-e='" + T(HI_SEC) + "' data-o='" + T(HI_OK) + "' data-c='" + T(HI_WAIT) +
+                      "' data-v='" + T(HI_ARIA) + "'").c_str()) +
          "<div class=chs>";
 }
 
-String chart(const char *keys, const char *title, const char *legend, bool total) {
-  return String("<div class=ch data-s=") + keys + (total ? " data-u=1" : "") + " data-t='" + title + "' data-l='" + legend +
-         "'></div>";
+String chart(const char *keys, const char *title, const char *unit, const char *scale, const char *bands,
+             const char *words, bool bars, const char *legend) {
+  return String("<div class=ch data-s=") + keys + (bars ? " data-g=1" : "") + " data-t='" + title + "' data-u='" +
+         unit + "' data-y=" + scale + " data-b='" + bands + "' data-w='" + words + "' data-l='" + legend + "'></div>";
 }
 
 String liveSpan(const char *key, const String &v) { return "<span" + dataK(key) + ">" + v + "</span>"; }

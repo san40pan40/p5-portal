@@ -21,19 +21,32 @@ if(document.querySelector('main [data-k]'))setInterval(function(){if(!document.h
 var lgP=0;function lgf(d){var q=document.getElementById('lf').value.toLowerCase(),o=document.getElementById('lb').checked,m=[],t=document.getElementById('lgn');document.querySelectorAll('#lg tr[data-d]').forEach(function(r){r.style.display='none';if(r.dataset.d.indexOf(q)>=0&&(!o||r.classList.contains('b')))m.push(r)});var n=Math.max(1,Math.ceil(m.length/20));lgP=d?Math.min(n-1,Math.max(0,lgP+d)):0;m.slice(lgP*20,lgP*20+20).forEach(function(r){r.style.display=''});t.textContent=t.dataset.a+(lgP+1)+t.dataset.b+n+t.dataset.c+m.length;document.getElementById('lgp').style.display=n>1?'':'none'}
 if(document.getElementById('lg'))lgf(0);
 // History charts (section[data-hist], cards from histStart/chart in web.cpp): /api/hist on load, every 30 s
-// and when the tab becomes visible. Each .ch gets an inline SVG: 360 slots (1 h), newest on the right.
+// and when the tab becomes visible. Fixed value scale (data-y) with a light grid; the x axis spans the real data.
+// Line colour = band colour (data-b: ok/warn/bad), blue without bands. data-g: one bar per minute, the
+// second series stacks in red. Hover or tap shows the value and the time: one handler on the section.
 var H=document.querySelector('[data-hist]');
 function hs(){if(!document.hidden)fetch('/api/hist?set='+H.dataset.hist,{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){H.querySelectorAll('.ch').forEach(function(c){chr(c,j)})},function(){})}
-if(H){hs();setInterval(hs,30000);document.addEventListener('visibilitychange',hs)}
-function chr(c,j){var d=H.dataset,ks=c.dataset.s.split(','),L=c.dataset.l.split('|'),v=[],P='',hd='';
-ks.forEach(function(k){j[k].forEach(function(x){if(x!=null)v.push(x)})});
-var mn=v.length?Math.min.apply(0,v):0,mx=v.length?Math.max.apply(0,v):1,lo=mn<0?mn-3:0,hi=mn<0?mx+3:Math.max(mx*1.15,1);
-ks.forEach(function(k,i){var a=j[k],o=360-a.length,g='',sx,ex,cur=a[a.length-1],sm=0;
-if(c.dataset.u){a.forEach(function(x){sm+=x||0});cur='Σ'+sm}
-function e(){if(g)P+='<path class="a c'+i+'" d="M'+sx+' 100'+g+'L'+ex+' 100Z"/><path class=c'+i+' d="M'+g.slice(1)+'"/>';g=''}
-a.forEach(function(x,n){if(x==null)return e();if(!g)sx=o+n;ex=o+n;g+='L'+ex+' '+(100-(x-lo)/(hi-lo)*100).toFixed(1)});e();
-hd+='<b class=c'+i+'>'+(L[i]?L[i]+': ':'')+(cur==null?'—':cur)+'</b>'});
-c.innerHTML='<div class=chh><span>'+c.dataset.t+'</span><span>'+hd+'</span></div><svg viewBox="0 0 359 100" preserveAspectRatio=none>'+P+'</svg><div class="chh chf"><span>'+d.a+'</span><span>'+(v.length?'↓'+mn+' ↑'+mx:'')+'</span><span>'+d.b+'</span></div>'}
+function tt(){H.querySelectorAll('.tt').forEach(function(t){t.hidden=true})}
+if(H){hs();setInterval(hs,30000);document.addEventListener('visibilitychange',hs);H.onpointerleave=tt;
+H.onpointermove=H.onpointerdown=function(e){var v=e.target.closest('.cv');tt();if(!v)return;var r=v.getBoundingClientRect(),x=e.clientX-r.left,p=v._p,n=p.length,i=Math.max(0,v._b?Math.min(n-1,Math.floor(x/r.width*n)):Math.round(x/r.width*(n-1))),t=v.lastChild;t.textContent=p[i];t.hidden=false;t.style.left=Math.max(90,Math.min(r.width-90,x))+'px'}}
+function chr(c,j){var d=H.dataset,s=c.dataset,u=s.u,A=s.s.split(',').map(function(k){return j[k]}),n=A[0].length,iv=j.iv,bar=s.g,
+y=s.y.split(',').map(Number),lo=y[0],hi=y[1],b=s.b?s.b.split(',').map(Number):[],dir=b[1]<b[0]?-1:1,CL=['ok','warn','bad'],W=[d.o].concat(s.w.split('|')),X=d.v.split('|'),L=s.l.split('|'),P='',G='',p=[],i;
+function ago(t){var m=sp>=120;t=Math.round(m?t/60:t);return t<1?d.n:'−'+t+' '+(m?d.m:d.e)}
+function lv(x){return b.length&&(x-b[0])*dir>0?(b[1]!=null&&(x-b[1])*dir>0?2:1):0}
+if(bar){var m=Math.ceil(n/6);A=A.map(function(x){var o=[];for(i=0;i<m;i++){var z=0;x.slice(Math.max(0,n-6*(m-i)),n-6*(m-i-1)).forEach(function(q){z+=q||0});o.push(z)}return o});n=m;iv=60}
+var a=A[0],vs=a.filter(function(x){return x!=null}),cur=vs[vs.length-1],mn=Math.min.apply(0,vs),mx=Math.max.apply(0,vs),sp=(bar?n:n-1)*iv,l=cur==null?0:lv(cur),ch=cur-vs[0];
+if(vs.length){if(mn<lo)lo=Math.floor(mn/10)*10;if(mx>hi){var r=(mx-lo)/2,f=Math.pow(10,Math.floor(Math.log10(r)));hi=lo+2*Math.ceil(r/f)*f}}
+function Y(v){return(94-(v-lo)/(hi-lo)*88).toFixed(1)}
+var ts=b.map(Y),cs=CL.slice(0,b.length+1),st='',pv=0,U=b.length?':url(#g'+s.s+')"':0;
+if(dir>0){cs.reverse();ts.reverse()}
+if(b.length)cs.forEach(function(k,q){var e=q<ts.length?ts[q]:100;st+='<stop offset='+pv/100+' style="stop-color:var(--'+k+')"/><stop offset='+e/100+' style="stop-color:var(--'+k+')"/>';if(k!='ok')P+='<path class="bd '+k+'" d="M0 '+pv+'H359V'+e+'H0Z"/>';pv=e});
+[hi,(lo+hi)/2,lo].forEach(function(z,q){P+='<path class=gr d="M0 '+(6+44*q)+'H359"/>';G+='<i style=top:'+(6+44*q)+'%>'+Math.round(z)+'</i>'});
+if(bar){var w=359/n,k=(w*.7).toFixed(1);a.forEach(function(x,q){var z=A[1]?A[1][q]:0,o=(q*w+w*.15).toFixed(1);function R(f,t,cl){if(t>f)P+='<path class='+cl+' d="M'+o+' '+Y(t)+'h'+k+'V'+Y(f)+'h-'+k+'Z"/>'}R(0,x-z,'br');R(x-z,x,'bb');p.push((A[1]?L[0]+' '+(x-z)+', '+L[1]+' '+z:x+u)+' · '+ago((n-1-q)*iv))})}
+else{var ln='',sx,ex;function E(){if(ln)P+='<path class=a'+(U?' style="fill'+U:'')+' d="M'+sx+' 94'+ln+'L'+ex+' 94Z"/><path class=l'+(U?' style="stroke'+U:'')+' d="M'+ln.slice(1)+'"/>';ln=''}
+a.forEach(function(x,q){p.push((x==null?'—':x+u)+' · '+ago((n-1-q)*iv));if(x==null)return E();ex=(q*359/(n-1)).toFixed(1);if(!ln)sx=ex;ln+='L'+ex+' '+Y(x)});E()}
+c.innerHTML='<div class=chh><span>'+s.t+'</span>'+(s.l?'<span class=lg><i class=br></i>'+L[0]+'<i class=bb></i>'+L[1]+'</span>':b.length&&cur!=null?'<span class="tag '+CL[l]+'">'+W[l]+'</span>':'')+'</div><div class=chv><b>'+(cur==null?'—':cur+u)+'</b>'+(vs.length>1?'<span>'+(ch>0?'▲'+ch:ch<0?'▼'+-ch:'±0')+u+'</span>':'')+'</div>'+
+(n<2?'<p class=hint>'+d.c+'</p>':'<div class=cv role=img aria-label="'+s.t+': '+X[0]+' '+(cur==null?'—':cur+u)+(b.length&&cur!=null?' ('+W[l]+')':'')+(vs.length?', '+X[1]+' '+mn+u+', '+X[2]+' '+mx+u:'')+', '+X[3]+' '+ago(sp).slice(1)+'"><svg viewBox="0 0 359 100" preserveAspectRatio=none>'+(b.length?'<defs><linearGradient id="g'+s.s+'" gradientUnits=userSpaceOnUse x2=0 y2=100>'+st+'</linearGradient></defs>':'')+P+'</svg>'+G+'<b class=tt hidden></b></div><div class="chh chf"><span>'+ago(sp)+'</span><span>'+ago(sp/2)+'</span><span>'+d.n+'</span></div>');
+var v=c.querySelector('.cv');if(v){v._p=p;v._b=bar}}
 // Online firmware update (#fw, Settings): while a job runs ([data-r]) poll /api/update, reload when it ends.
 // Preset lists (#bl, DNS): while a list waits or downloads, poll and reload when the state code (j.bl) changes.
 // Poll every 1 s while a firmware job or a download ([data-p]) runs, every 15 s while the list waits.

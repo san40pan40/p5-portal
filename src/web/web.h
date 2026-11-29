@@ -76,10 +76,14 @@ String toggleRow(const char *title, bool on, const char *action, const char *hin
 String saveAlert(const RuleList &l);
 String blockedLabel();                           // "blocked · N% of queries" (live key "bll")
 // History charts card (drawn by app.js from /api/hist?set=...): histStart, chart()..., "</div></section>".
-// keys = series of /api/hist (comma-separated), legend = series names split by '|' ("" = one series).
-// total: per-interval counters — the header shows the sum for the hour (Σ), not the last 10 s (often 0)
+// keys = series of /api/hist (comma-separated). unit follows the value (" %", " dBm", "/min").
+// scale = "lo,hi": the fixed value range; data outside it extends the range.
+// bands = "w" (above w is worse) or "w,b" (past w warn, past b bad; b < w = lower is worse).
+// words = status words for the bands, split by '|'. bars: per-minute bars; with 2 keys the
+// second key is a part of the first (stacked), legend names the two parts.
 String histStart(const char *set, const char *title);
-String chart(const char *keys, const char *title, const char *legend = "", bool total = false);
+String chart(const char *keys, const char *title, const char *unit, const char *scale, const char *bands = "",
+             const char *words = "", bool bars = false, const char *legend = "");
 
 // ---- Shared actions ----
 void ruleAdd(RuleList &l, const char *page);

@@ -300,15 +300,21 @@ X(BL_UNKNOWN,        "Unknown list")
 X(BL_NO_ALLOW,       "Blocked by a preset list; allowing a single domain is not supported yet")
 // History charts and top tables (Metrics)
 X(HI_LOAD,           "Load (last hour)")
-X(HI_CPU,            "CPU, %")
-X(HI_CORES,          "core 0|core 1")   // chart legend, split by '|'
-X(HI_RAM,            "Free RAM, KB")
+X(HI_CPU,            "CPU load (higher core)")
+X(HI_HIGH,           "high")             // status word above the band limit
+X(HI_WEAK,           "weak|bad")         // signal status words, split by '|'
+X(HI_RAM,            "RAM used")
 X(HI_DNS,            "DNS (last hour)")
-X(HI_QUERIES,        "Queries per 10 s")
-X(HI_QB,             "all|blocked")
-X(HI_UPMS,           "Upstream reply, ms")
-X(HI_AGO,            "1 h ago")
+X(HI_QUERIES,        "Queries")
+X(HI_QB,             "allowed|blocked")  // stacked bar legend, split by '|'
+X(HI_PERMIN,         "/min")
+X(HI_UPMS,           "Upstream reply")
 X(HI_NOW,            "now")
+X(HI_MIN,            "min")
+X(HI_SEC,            "s")
+X(HI_OK,             "ok")
+X(HI_WAIT,           "Collecting data. The chart fills in over the next hour.")
+X(HI_ARIA,           "now|lowest|highest|last")  // chart summary for screen readers, split by '|'
 X(TOP_BLOCKED,       "Top blocked domains")
 X(TOP_CLIENTS,       "Top clients")
 X(TOP_TIMES,         "times")
