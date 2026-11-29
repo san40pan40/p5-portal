@@ -64,7 +64,7 @@ uv run scripts/dev.py usb        # first flash / recovery over USB (--port COMx,
 uv run scripts/dev.py size       # 30 largest symbols of firmware.elf + section totals
 ```
 Without uv, `python scripts/dev.py ...` works the same (stdlib only).
-Python tests for the scripts: `python -m unittest discover -s tests`.
+Python tests for the scripts: `python -m unittest discover -s tests`. C++ tests: `pio test -e native` (needs gcc or clang on the PC).
 Board on the home LAN: `192.168.50.62` (override `--ip`); panel password via `--pass` or env `P5_PASS` (none now).
 pio: found at `~/.platformio/penv/Scripts/pio.exe` (Windows), `~/.platformio/penv/bin/pio` (macOS/Linux) or on PATH. Flash use ≈ 90% of the 1.5 MB app partition — watch it.
 

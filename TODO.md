@@ -37,19 +37,12 @@ Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 ### Release v0.3.0
 - [x] README, CHANGELOG. [ ] Tag **v0.3.0** (the user pushes it or confirms it).
 
-### Batch 5. Tests (no CI yet)
-Files: new `tests/`, new `test/`, new pure headers, `scripts/build_lists.py`. Do it before batch 6: the DNS engine then has tests.
-- [x] Python `unittest` in `tests/` (20 tests: `python -m unittest discover -s tests`). `build_lists.py` drops github.com and githubusercontent.com and stops on a count change above 50 %.
-- [ ] Move the pure logic to headers: `dns_wire.h` (name parser), `json_min.h`, `list_hash.h` (48-bit hash, search). Split `RuleList` into a core part and a LittleFS part.
-- [ ] `[env:native]` with Unity tests for rules, DNS names and JSON.
-
 ### Batch 6. DNS engine
 Files: `dns_filter.*`, `main.cpp`, `rule_list.*` (locks), `preset_lists.*` (swap lock).
 - [ ] 6.1 Standard-conform answers (small, no new task yet):
   - SERVFAIL to the client when the upstream does not answer. Not silent.
   - Answer locally: private reverse zones (RFC 6303) and `home.arpa` with NXDOMAIN, `localhost` with 127.0.0.1 / ::1, `_dns.resolver.arpa` with NODATA.
   - Private Relay: `mask.icloud.com` and `mask-h2.icloud.com` get NXDOMAIN. This and the Firefox canary apply when the DNS filter is on, not only with the Guard (user decision).
-  - `parseName`: a label with `.` or a byte below 0x21 gives FORMERR.
   - SOA in NXDOMAIN and NODATA answers. ANY gets a minimal answer (RFC 8482).
 - [ ] 6.2 DNS task: raw lwIP sockets (`WiFiUDP` is not thread-safe). One `select()` on all sockets, timeout = next pending deadline. Stack about 6 KB, priority below tcpip.
   - Locks: one mutex for rule matching, rule edits, `load()` and the preset list swap. Never hold it during a LittleFS write: build a copy, then swap the pointer. The log ring and the metrics get a `portMUX`. `RuleList::_key` becomes a buffer per call.

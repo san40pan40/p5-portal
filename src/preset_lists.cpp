@@ -7,6 +7,8 @@
 #include "app_config.h"       // on/off in NVS
 #include "app_network.h"      // Net::internetOk(): downloads only while the internet is up
 #include "rule_list.h"        // fsReplace(), fsFree(), fsChanged()
+#include "json_min.h"         // index.json reader
+#include "list_hash.h"        // 48-bit hash, binary search
 
 namespace PresetLists {
 
@@ -23,7 +25,7 @@ using NetFetch::Status;
 
 static const uint32_t DAY_MS    = 24UL * 3600 * 1000;
 static const uint32_t HOUR_MS   = 3600UL * 1000;
-static const size_t   ES        = 6;                  // entry size: 48-bit hashes
+using ListHash::ES;                                    // entry size: 48-bit hashes
 static const size_t   CHUNK     = 16 * 1024;          // load step; DNS is served between the steps
 static const size_t   INDEX_MAX = 8192;
 static const char *PATH_BIN = "/bl/p5.bin", *PATH_TMP = "/bl/p5.tmp";
@@ -113,26 +115,12 @@ static Err load(const char *p, bool verifyOnly = false) {
   return E_NONE;
 }
 
-static bool inList(uint64_t h) {
-  int a = 0, b = s_count - 1;
-  while (a <= b) {
-    int m = (a + b) / 2;
-    uint64_t v = 0;
-    memcpy(&v, s_hs + (size_t)m * ES, ES);            // little-endian entry
-    if (v == h) return true;
-    if (v < h) a = m + 1; else b = m - 1;
-  }
-  return false;
-}
-
 // h = FNV-1a 64 of each suffix; the list stores (h ^ h >> 48) & 0xFFFFFFFFFFFF (see build_lists.py)
 static int lookup(const char *name, size_t n, size_t &off) {
   for (size_t o = 0;;) {
     const char *dot = (const char *)memchr(name + o, '.', n - o);
     if (!dot) return -1;                              // a bare TLD is never looked up
-    uint64_t h = 0xcbf29ce484222325ULL;               // FNV-1a 64 of name[o..n)
-    for (size_t i = o; i < n; i++) h = (h ^ (uint8_t)name[i]) * 0x100000001b3ULL;
-    if (inList((h ^ (h >> 48)) & 0xFFFFFFFFFFFFULL)) {
+    if (ListHash::find(s_hs, s_count, ListHash::h48(name + o, n - o))) {
       off = o;
       return 0;
     }
@@ -159,73 +147,16 @@ int match(const char *name, size_t n, size_t &off) {
 }
 
 // ================================================================ index.json (minimal JSON reader)
-// Only what index.json needs: {"lists":[{flat object}, ...]}; unknown keys and values are skipped.
-static void ws(const char *&p) { while (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t') p++; }
-
-// String at p into out (n bytes; n = 0: just skip). Escapes keep the escaped char (\" -> ").
-static bool jStr(const char *&p, char *out, size_t n) {
-  if (*p != '"') return false;
-  size_t k = 0;
-  for (p++; *p != '"'; p++) {
-    if (!*p || (*p == '\\' && !*++p)) return false;
-    if (k + 1 < n) out[k++] = *p;
-  }
-  p++;
-  if (n) out[k] = 0;
-  return true;
-}
-
-static bool jSkip(const char *&p) {
-  if (*p == '"') return jStr(p, nullptr, 0);
-  if (*p == '{' || *p == '[') {
-    int depth = 0;
-    do {
-      if (*p == '"') {
-        if (!jStr(p, nullptr, 0)) return false;
-        continue;
-      }
-      if (!*p) return false;
-      if (*p == '{' || *p == '[') depth++;
-      else if (*p == '}' || *p == ']') depth--;
-      p++;
-    } while (depth);
-    return true;
-  }
-  while (*p && !strchr(",}] \r\n\t", *p)) p++;       // number / true / false / null
-  return true;
-}
-
-// Calls f(key, p) with p at each member's value; a value f does not read is skipped.
-template <class F> static bool jObject(const char *&p, F f) {
-  ws(p);
-  if (*p++ != '{') return false;
-  ws(p);
-  if (*p == '}') {
-    p++;
-    return true;
-  }
-  for (;;) {
-    char key[16];
-    ws(p);
-    if (!jStr(p, key, sizeof(key))) return false;
-    ws(p);
-    if (*p++ != ':') return false;
-    ws(p);
-    const char *v = p;
-    if (!f(key, p) || (p == v && !jSkip(p))) return false;
-    ws(p);
-    if (*p == ',') { p++; continue; }
-    return *p++ == '}';
-  }
-}
+// Only what index.json needs: {"lists":[{flat object}, ...]}. The reader is in json_min.h.
+using JsonMin::ws;
 
 static bool readEntry(const char *&p, Meta &e) {
-  return jObject(p, [&e](const char *k, const char *&p) {
+  return JsonMin::object(p, [&e](const char *k, const char *&p) {
     struct { const char *k; char *dst; size_t n; } S[] = {{"id", e.id, sizeof(e.id)}, {"name", e.name, sizeof(e.name)},
         {"license", e.license, sizeof(e.license)}, {"homepage", e.homepage, sizeof(e.homepage)},
         {"updated", e.updated, sizeof(e.updated)}};
     for (auto &s : S)
-      if (!strcmp(k, s.k)) return *p == '"' ? jStr(p, s.dst, s.n) : true;
+      if (!strcmp(k, s.k)) return *p == '"' ? JsonMin::str(p, s.dst, s.n) : true;
     uint32_t *num = !strcmp(k, "count") ? &e.count : !strcmp(k, "bytes") ? &e.bytes : !strcmp(k, "crc") ? &e.crc : nullptr;
     if (num && isdigit((unsigned char)*p)) *num = strtoul(p, (char **)&p, 10);
     return true;
@@ -243,7 +174,7 @@ static void parseIndex() {
   if (!got) return free(js);
   js[n] = 0;
   const char *p = js;
-  bool ok = jObject(p, [](const char *k, const char *&p) {
+  bool ok = JsonMin::object(p, [](const char *k, const char *&p) {
     if (strcmp(k, "lists")) return true;
     if (*p++ != '[') return false;
     for (;;) {

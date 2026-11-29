@@ -1,5 +1,6 @@
 #include "dns_filter.h"
 #include "anti_bypass.h"      // AntiBypass::enabled() — whether the DoH list and the canary apply
+#include "dns_wire.h"         // DnsWire::parseName()
 #include "i18n.h"             // UI texts: why the filter rejects an upstream
 #include "metrics.h"          // charts history + top tables
 #include "preset_lists.h"     // big downloaded blocklists, checked after the user's list
@@ -116,26 +117,6 @@ void DnsFilter::loop() {
   }
 }
 
-// Decode a name from a DNS packet: [3]ads[6]google[3]com[0] -> "ads.google.com".
-// Writes into a stack buffer (out, at least 256 bytes) — no heap allocation per query.
-static bool parseName(const uint8_t *b, int len, int &off, char *out, size_t &n) {
-  n = 0;
-  while (off < len) {
-    uint8_t l = b[off++];
-    if (l == 0) { out[n] = 0; return true; }      // end of name
-    if (l & 0xC0) return false;                   // compression is not expected in a question
-    if (off + l > len || n + l + 1 > 253) return false;
-    if (n) out[n++] = '.';
-    for (int i = 0; i < l; i++) {
-      char c = (char)b[off + i];
-      if (c >= 'A' && c <= 'Z') c += 32;          // DNS names are case-insensitive
-      out[n++] = c;
-    }
-    off += l;
-  }
-  return false;
-}
-
 // ================================================================ client query
 void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   if (len < SIZEOF_DNS_HDR) return;              // shorter than a header — garbage
@@ -146,7 +127,7 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   int off = SIZEOF_DNS_HDR;
   char name[256];
   size_t n;
-  if (!parseName(_buf, len, off, name, n) || off + 4 > len) return sendHeaderOnly(ip, port, RC_FORMERR);
+  if (!DnsWire::parseName(_buf, len, off, name, n) || off + 4 > len) return sendHeaderOnly(ip, port, RC_FORMERR);
   uint16_t qtype = rd16(_buf + off);
   int qEnd = off + 4;                            // end of the question section
 
