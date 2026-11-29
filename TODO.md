@@ -33,6 +33,14 @@ Files: `web/page_config.cpp`, `web/web.*`, `web/style.css`, `i18n_strings.h`.
 - [ ] Passwords: no "leave empty to keep". Show "Password: saved" and a "Change password" control that opens a required field.
 - [ ] One switch pattern on all pages (`toggleRow`): the switch alone shows the state. No on/off tags or text next to it.
 - [ ] Design audit of all 4 pages (desktop and mobile). Write a short UI checklist into CLAUDE.md.
+- [ ] Charts that you can read at a glance on the status and DNS pages. Files: `web/app.js`, `web/style.css`, `web/page_status.cpp`, `web/page_dns.cpp`.
+  - Constant scales with a meaning: CPU 0–100 %, RAM as "% used" of the total, clients 0–8, signal −90…−30 dBm. No automatic zoom that makes noise look like a big change.
+  - Bands for good / weak / bad. Signal: above −67 dBm good, −67…−75 weak, below −75 bad. CPU above 80 % and RAM above 85 % used: high. The line takes the colour of its band.
+  - Header: the current value in large text plus one word of status ("weak", "high"), and the change against one hour ago.
+  - Light grid with 2–3 value labels, time labels −60 min / −30 min / now. Tap or hover shows the value and the time.
+  - CPU: one line (the higher of the two cores), not two lines.
+  - DNS: bars per minute (allowed and blocked stacked), not lines.
+  - Gaps (restart, uplink lost) show as a shaded gap, not as a line to zero.
 
 ### Batch 2. Logging
 Files: new `log.*`, `/log` page, `main.cpp`, all `Serial.printf` calls, `dev.py`.
@@ -82,13 +90,11 @@ Files: `main.cpp`, `app_network.cpp`, `metrics.*`, `net_fetch.*`, `web/page_stat
 - [ ] `NetFetch::Status.state` as `std::atomic` (the download task writes it, `loop()` reads it).
 - [ ] Then: README, CHANGELOG, ask the user, tag **v0.3.0**.
 
-### Batch 5. Tests, CI and supply chain
-Files: new `test/`, new pure headers, `scripts/`, `.github/`, `platformio.ini`. Do it before batch 6: the DNS engine then has tests.
+### Batch 5. Tests (no CI yet)
+Files: new `tests/`, new `test/`, new pure headers, `scripts/build_lists.py`. Do it before batch 6: the DNS engine then has tests.
+- [ ] Python `unittest` for `build_lists.py` (same hash vectors as the firmware), `release_notes.py` and `version.py`. `build_lists.py`: never put github.com or *.githubusercontent.com in the list. Stop the build when the count changes by more than 50 %.
 - [ ] Move the pure logic to headers: `dns_wire.h` (name parser), `json_min.h`, `list_hash.h` (48-bit hash, search). Split `RuleList` into a core part and a LittleFS part.
-- [ ] `[env:native]` with Unity tests for rules, DNS names and JSON. Python `unittest` for `build_lists.py` (same hash vectors as the firmware) and `release_notes.py`.
-- [ ] `.github/workflows/build.yml` on push and PR: build, fail above 92 % flash, native tests, Python tests. `.clang-format` check, `pio check` (cppcheck) as a job that does not block.
-- [ ] Workflows: pin the actions by SHA, set `permissions` per job. Pin the pioarduino platform release in `platformio.ini` (not `stable`).
-- [ ] `build_lists.py`: never put github.com or *.githubusercontent.com in the list. Stop the build when the count changes by more than 50 %.
+- [ ] `[env:native]` with Unity tests for rules, DNS names and JSON.
 
 ### Batch 6. DNS engine
 Files: `dns_filter.*`, `main.cpp`, `rule_list.*` (locks), `preset_lists.*` (swap lock).
@@ -142,6 +148,10 @@ Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
 - [ ] SafeSearch switch: constant A answers for Google, YouTube and Bing (forcesafesearch / restrict / strict IPs), empty AAAA answer. NVS key `safesrch`.
 - Cost: about 4 KB flash.
 - [ ] Then: README, CHANGELOG, ask the user, tag **v0.5.0**.
+
+### Last. Polish before the final release (user decision: CI comes last)
+- [ ] `.github/workflows/build.yml` on push and PR: build, fail above 92 % flash, native tests, Python tests. `.clang-format` check, `pio check` (cppcheck) as a job that does not block.
+- [ ] Workflows: pin the actions by SHA, set `permissions` per job. Pin the pioarduino platform release in `platformio.ini` (not `stable`).
 
 ## Ideas / known gaps
 - Remote syslog over UDP (RFC 5424) for long tests on a PC.
