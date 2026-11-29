@@ -44,6 +44,8 @@ void load();          // read settings from NVS (invalid values fall back to def
 void loadDns();       // apply DNS / anti-bypass settings — call after dns.begin()
 void save();          // write everything (including DNS state) to NVS
 void resetPasswords();// erase only AP name/password and panel password
+bool presetListOn();   // the preset list "p5" is on (NVS "bl")
+void setPresetListOn(bool on);
 
 // ---- Validation (shared by NVS loading and the web form) ----
 bool sameNet(IPAddress a, IPAddress b, IPAddress mask);

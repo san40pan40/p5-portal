@@ -241,8 +241,28 @@ bool RuleList::save() {
     LittleFS.remove(tmp);
     return _saveOk = false;
   }
-  LittleFS.remove(_file);
-  return _saveOk = LittleFS.rename(tmp, _file);
+  return _saveOk = fsReplace(tmp.c_str(), _file);
+}
+
+// ================================================================ shared LittleFS helpers
+static size_t s_fsFree;
+static volatile bool s_fsStale = true;           // the NetFetch task also sets it
+
+void fsChanged() { s_fsStale = true; }
+
+size_t fsFree() {
+  if (s_fsStale) {
+    s_fsStale = false;
+    s_fsFree = LittleFS.totalBytes() - LittleFS.usedBytes();
+  }
+  return s_fsFree;
+}
+
+bool fsReplace(const char *tmp, const char *dst) {
+  LittleFS.remove(dst);
+  const bool ok = LittleFS.rename(tmp, dst);
+  fsChanged();
+  return ok;
 }
 
 bool RuleList::load() {

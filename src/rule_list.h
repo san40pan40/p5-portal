@@ -75,3 +75,8 @@ private:
   std::vector<const std::string *> _wild;         // raw *suffix rules only
   mutable std::string _key;                       // reused lookup key — no malloc per query
 };
+
+// Shared LittleFS helpers (all modules that write files use them)
+bool   fsReplace(const char *tmp, const char *dst);   // delete dst, rename tmp to dst; false = rename failed
+size_t fsFree();                                      // free bytes; cached, recalculated after fsChanged()
+void   fsChanged();                                   // call after a file write or delete

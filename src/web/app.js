@@ -31,7 +31,8 @@ hd+='<b class=c'+i+'>'+(L[i]?L[i]+': ':'')+(cur==null?'—':cur)+'</b>'});
 c.innerHTML='<div class=chh><span>'+c.dataset.t+'</span><span>'+hd+'</span></div><svg viewBox="0 0 359 100" preserveAspectRatio=none>'+P+'</svg><div class="chh chf"><span>'+d.a+'</span><span>'+(v.length?'↓'+mn+' ↑'+mx:'')+'</span><span>'+d.b+'</span></div>'}
 // Online firmware update (#fw, Settings): while a job runs ([data-r]) poll /api/update, reload when it ends.
 // Preset lists (#bl, DNS): while a list waits or downloads, poll and reload when the state code (j.bl) changes.
+// Poll every 1 s while a firmware job or a download ([data-p]) runs, every 15 s while the list waits.
 // #fwr = firmware installed: restart through the restart page.
 var F=document.querySelector('#fw[data-r],#bl[data-r]');
-if(F)setInterval(function(){fetch('/api/update',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(F.id=='bl'?j.bl!=F.dataset.r:j.state!='run')location.reload();else{var p=F.querySelector('[data-p]');if(p)p.textContent=(F.id=='bl'?j.blp:j.progress)+'%'}},function(){})},1000);
+if(F)setInterval(function(){fetch('/api/update',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(F.id=='bl'?j.bl!=F.dataset.r:j.state!='run')location.reload();else{var p=F.querySelector('[data-p]');if(p)p.textContent=(F.id=='bl'?j.blp:j.progress)+'%'}},function(){})},F.id=='fw'||F.querySelector('[data-p]')?1000:15000);
 if(document.getElementById('fwr'))document.getElementById('fwr').submit();

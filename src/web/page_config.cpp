@@ -153,9 +153,11 @@ static int fwNewer(const char *latest) {
   return strcmp(latest, FW_VERSION) ? 2 : 0;
 }
 
+static NetFetch::Status s_fw;                    // the last firmware job (check / install); the NetFetch task writes it
+
 static void fwBlock(String &b) {
   using namespace NetFetch;
-  const Status st = fwStatus();                  // preset list jobs are on the DNS page
+  const Status st = s_fw;                        // snapshot; preset list jobs are on the DNS page
   const bool run = st.state == RUNNING, inst = st.job == JOB_FW_INSTALL;
   b += String("<div id=fw") + (run ? " data-r=1>" : ">");
   if (run && inst) {
@@ -182,26 +184,21 @@ static void fwBlock(String &b) {
 
 static void fwStart(NetFetch::Job job) {
   // Other refusals (low RAM...) are kept in the status and shown in the System card
-  if (NetFetch::start(job) == NetFetch::E_BUSY) return sendError(T(FW_E_BUSY), "/config");
+  if (NetFetch::start(job, &s_fw) == NetFetch::E_BUSY) return sendError(T(FW_E_BUSY), "/config");
   server.sendHeader("Location", "/config#sys", true);
   server.send(303, "text/plain", "");
 }
 static void handleFwCheck()   { fwStart(NetFetch::JOB_FW_CHECK); }
 static void handleFwInstall() { fwStart(NetFetch::JOB_FW_INSTALL); }
 
-// GET /api/update: {state: idle|run|done|fail, job, latest, progress, error} of the last firmware job,
-// bl (preset list state code), blp (progress of the list download)
+// GET /api/update (polled by app.js): state (idle|run|done|fail) and progress of the last firmware job,
+// bl = preset list state code, blp = progress of the list download
 static void handleApiUpdate() {
-  using namespace NetFetch;
-  const Status st = fwStatus();
   static const char *const STATE[] = {"idle", "run", "done", "fail"};
-  String err = st.state == FAILED ? fetchErrText(st) : String();
-  err.replace("\\", "\\\\");
-  err.replace("\"", "\\\"");
-  String j = String("{\"state\":\"") + STATE[st.state] + "\",\"job\":\"" +
-             (st.job == JOB_FW_INSTALL ? "install" : st.job == JOB_FW_CHECK ? "check" : "") + "\",\"latest\":\"" +
-             st.latest + "\",\"progress\":" + st.progress + ",\"bl\":" + PresetLists::stateCode() +
-             ",\"blp\":" + listStatus().progress + ",\"error\":\"" + err + "\"}";
+  const PresetLists::Info l = PresetLists::info();
+  char j[96];
+  snprintf(j, sizeof(j), "{\"state\":\"%s\",\"progress\":%u,\"bl\":%u,\"blp\":%u}", STATE[s_fw.state],
+           (unsigned)s_fw.progress, (unsigned)PresetLists::stateCode(), (unsigned)l.progress);
   server.send(200, "application/json", j);
 }
 

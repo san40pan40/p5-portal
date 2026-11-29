@@ -33,6 +33,7 @@ static const char *K_DNS_ON     = "dns_on";
 static const char *K_GUARD_ON   = "guard_on";
 static const char *K_GUARD_DOH  = "guard_doh_ip";
 static const char *K_NETS       = "nets";    // uplink list; the sta_* / st_* keys are its legacy form
+static const char *K_BL         = "bl";      // preset lists: comma-separated ids (only "p5" exists now)
 
 static Preferences prefs;
 
@@ -227,6 +228,19 @@ void save() {
   prefs.putBool(K_DNS_ON, dns.enabled());
   prefs.putBool(K_GUARD_ON, AntiBypass::enabled());
   prefs.putBool(K_GUARD_DOH, AntiBypass::blockDohIps());
+  prefs.end();
+}
+
+bool presetListOn() {
+  prefs.begin(NS, true);
+  const bool on = prefs.getString(K_BL, "").indexOf("p5") >= 0;
+  prefs.end();
+  return on;
+}
+
+void setPresetListOn(bool on) {
+  prefs.begin(NS, false);
+  prefs.putString(K_BL, on ? "p5" : "");
   prefs.end();
 }
 

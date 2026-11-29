@@ -14,12 +14,16 @@
 - [x] Dev script in Python (`uv run scripts/dev.py`) for Windows and macOS
 
 ## Next
-Nothing planned. Pick an item from Ideas.
+- [ ] Simplify pass: batch A (lists, fetch), batch B (web helpers, upload interface, HTTPUpdate), batch C (CPU 160 MHz, no STA modem sleep, log ring without String, Guard hook on AP start, `dev.py size`)
+- [ ] Devices: remember a device (MAC + name), names in the DNS log and top 10, client list with signal and time
+- [ ] Per-device access: "No internet" switch (one click), "Allowed domains only" mode with its own allowlist
+- [ ] Pause the DNS filter for 10 or 60 minutes
+- [ ] SafeSearch switch (Google, YouTube, Bing)
+- [ ] "Allow" button for preset list hits in the DNS log (allowlist for the preset list)
 
 ## Ideas / known gaps
 - DNS over TCP (large answers > 1232 bytes)
 - Retry a timed-out upstream query through a second resolver (some routers or providers drop many DNS queries to public resolvers)
-- Allowlist for the preset blocklist (an "Allow" button for preset hits in the query log)
 - Panel security: Digest auth instead of Basic, option "panel only from the access point", delay after failed logins. HTTPS for the panel is not planned: self-signed certificate warnings, about 40 KB RAM per connection.
 - Other chips: classic ESP32 with PSRAM is easy. C3/C6 (no PSRAM, one core) need a list lookup in flash.
 - Optional power saving (lower CPU clock or TX power)

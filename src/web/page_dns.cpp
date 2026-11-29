@@ -113,31 +113,29 @@ static void handleDns() {
        "</table><p class=hint>" + T(DNS_RULES_HINT) + "</p></details></section></div>";
   flush(true);
 
-  // ---- Preset lists: a switch per list. While a job runs or a list waits, app.js polls /api/update.
+  // ---- Preset list: a switch. While a job runs or the list waits, app.js polls /api/update.
   // It reloads the page when "bl" (the state code) is not the same as data-r. ----
+  const PresetLists::Info l = PresetLists::info();
   p += String("<section class=card id=bl") + (PresetLists::pending() ? " data-r=" + String(PresetLists::stateCode()) : "") +
-       "><h3>" + T(BL_CARD) + "</h3>";
-  for (int i = 0; i < PresetLists::listCount(); i++) {
-    const PresetLists::Info l = PresetLists::info(i);
-    p += toggleRow(esc(l.name).c_str(), l.state != PresetLists::OFF, (String("/dns/bl?id=") + l.id).c_str());
-    p += "<p class=hint>";
-    if (!strncmp(l.homepage, "https://", 8)) p += "<a href='" + esc(l.homepage) + "' target=_blank rel=noopener>" + esc(l.license) + "</a>";
-    else p += esc(l.license);
-    if (l.count) p += String(" · ") + l.count + T(BL_DOMAINS);
-    if (l.bytes) p += String(" · ") + (l.bytes + 1023) / 1024 + T(ST_KB);
-    if (l.updated[0]) p += String(" · ") + T(BL_UPDATED) + esc(l.updated);
-    p += " ";
-    switch (l.state) {
-      case PresetLists::OFF:     break;
-      case PresetLists::QUEUED:  p += tag(T(BL_QUEUED), "warn"); break;
-      case PresetLists::LOADING: p += tag((String(T(BL_LOADING)) + "<b data-p>" + l.progress + "%</b>").c_str()); break;
-      case PresetLists::READY:   p += tag(T(BL_READY), "ok"); break;
-      case PresetLists::FAILED:
-        if (l.active) p += tag(T(BL_READY), "ok");
-        p += "<br><span class=bad>" + String(T(BL_FAILED)) + esc(fetchErrText(l.err)) + "</span>"; break;
-    }
-    p += "</p>";
+       "><h3>" + T(BL_CARD) + "</h3>" + toggleRow(esc(l.name).c_str(), l.state != PresetLists::OFF, "/dns/bl?id=p5") +
+       "<p class=hint>";
+  if (!strncmp(l.homepage, "https://", 8)) p += "<a href='" + esc(l.homepage) + "' target=_blank rel=noopener>" + esc(l.license) + "</a>";
+  else p += esc(l.license);
+  if (l.count) p += String(" · ") + l.count + T(BL_DOMAINS);
+  if (l.bytes) p += String(" · ") + (l.bytes + 1023) / 1024 + T(ST_KB);
+  if (l.updated[0]) p += String(" · ") + T(BL_UPDATED) + esc(l.updated);
+  p += " ";
+  if (l.state == PresetLists::OFF) {
+    // nothing more
+  } else if (l.loading) {
+    p += tag((String(T(BL_LOADING)) + "<b data-p>" + l.progress + "%</b>").c_str());
+  } else if (l.err) {                             // the list tries again in an hour
+    if (l.active) p += tag(T(BL_READY), "ok");
+    p += "<br><span class=bad>" + String(T(BL_FAILED)) + esc(fetchErrText(*l.err)) + "</span>";
+  } else {
+    p += l.state == PresetLists::READY ? tag(T(BL_READY), "ok") : tag(T(BL_QUEUED), "warn");
   }
+  p += "</p>";
   p += String("<p class=hint>") + T(BL_FREE) + PresetLists::freeKb() + T(BL_OF) + PresetLists::totalKb() + T(ST_KB) +
        ". " + T(BL_HINT) + "</p></section>";
   flush(true);
@@ -163,7 +161,7 @@ static void handleDns() {
       case RuleSource::Bypass:    p += postBtn("/bypass/del?back=/dns", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
       case RuleSource::Canary:    p += tag("Firefox DoH"); break;   // switched off together with the Guard
       case RuleSource::Preset:                    // no per-domain allowlist for presets yet
-        p += String("<span class=tag title='") + T(BL_NO_ALLOW) + "'>" + PresetLists::id(e.list) + "</span>";
+        p += String("<span class=tag title='") + T(BL_NO_ALLOW) + "'>" + PresetLists::ID + "</span>";
         break;
     }
     p += "</td></tr>";
@@ -195,18 +193,12 @@ static void handleToggle() {
   finishToggle("/dns", dns.enabled(), T(DNS_TURNED_ON), T(DNS_TURNED_OFF));
 }
 
-// Switch of a preset list: on queues the download (refused when it cannot fit), off deletes the file
+// Switch of the preset list: on queues the download (refused when it cannot fit), off deletes the file
 static void handleList() {
-  const int i = PresetLists::find(server.arg("id").c_str());
-  if (i < 0) return sendError(T(BL_UNKNOWN), "/dns");
-  const bool on = PresetLists::info(i).state == PresetLists::OFF;
-  if (uint32_t need = PresetLists::setEnabled(i, on)) {
-    NetFetch::Status st;
-    st.err = NetFetch::E_SPACE;
-    st.code = need;
-    snprintf(st.detail, sizeof(st.detail), "%u", (unsigned)PresetLists::freeKb());
-    return sendError(fetchErrText(st), "/dns");
-  }
+  if (server.arg("id") != PresetLists::ID) return sendError(T(BL_UNKNOWN), "/dns");
+  const bool on = PresetLists::info().state == PresetLists::OFF;
+  if (uint32_t need = PresetLists::setEnabled(on))
+    return sendError(T(FW_E_SPACE) + String(need) + T(FW_E_SPACE_FREE) + PresetLists::freeKb() + T(FW_E_SPACE_OFF), "/dns");
   redirectMsg("/dns", on ? T(BL_ON) : T(BL_OFF));
 }
 

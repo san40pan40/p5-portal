@@ -5,15 +5,15 @@
  * created per job and deletes itself when done. CA check: the built-in Mozilla bundle.
  *
  * Jobs: firmware version check (GitHub "latest release" redirect), firmware install
- * (release asset firmware.bin -> Update), preset blocklists (release "lists": index.json, <id>.bin
- * -> LittleFS /bl/, the .bin goes to /bl/<id>.tmp and is verified; PresetLists swaps it in).
- * The web layer starts a job and polls fwStatus() / listStatus(); texts for errors live in the web layer (i18n).
+ * (release asset firmware.bin -> Update), and a GET of a URL into a file (PresetLists uses it
+ * for index.json and the list file; it verifies the file itself).
+ * The caller owns the Status record of its job and reads it; texts for errors live in the web layer (i18n).
  */
 #include <Arduino.h>
 
 namespace NetFetch {
 
-enum Job : uint8_t { JOB_NONE, JOB_FW_CHECK, JOB_FW_INSTALL, JOB_LIST_INDEX, JOB_LIST_FETCH };
+enum Job : uint8_t { JOB_NONE, JOB_FW_CHECK, JOB_FW_INSTALL, JOB_GET };
 enum State : uint8_t { IDLE, RUNNING, DONE, FAILED };
 enum Err : uint8_t {
   E_NONE,
@@ -26,8 +26,8 @@ enum Err : uint8_t {
   E_TOO_BIG,   // the file does not fit the OTA partition (code = size, KB)
   E_TIMEOUT,   // download stalled or the connection dropped
   E_FLASH,     // Update error (detail = Update.errorString())
-  E_SPACE,     // the list does not fit LittleFS (code = needed KB, detail = free KB)
-  E_BAD_FILE,  // downloaded list: bad header, length or crc
+  E_SPACE,     // GET: the file is larger than the limit (code = needed KB, detail = limit KB)
+  E_BAD_FILE,  // list file: bad header, length or crc
   E_FS,        // could not write the file
   E_MEM,       // not enough PSRAM to load the list
 };
@@ -38,16 +38,17 @@ struct Status {
   Job     job      = JOB_NONE;
   State   state    = IDLE;
   Err     err      = E_NONE;
-  uint8_t progress = 0;        // install / list download: 0..100
+  uint8_t progress = 0;        // install / GET: 0..100
   int     code     = 0;        // see Err
   char    latest[40] = "";     // check: latest release tag, "" = no releases yet
   char    detail[48] = "";
-  char    arg[24]    = "";     // list download: list id
 };
 
-Err    start(Job job, const char *arg = "");   // E_NONE = started; otherwise the reason (nothing started)
-bool   busy();
-Status fwStatus();       // last firmware job (check / install): snapshot; text fields are final once state != RUNNING
-Status listStatus();     // last preset list job (index / list): snapshot, the same rules
+// Starts a job. Returns E_NONE (started) or the reason. On E_BUSY nothing changes; on the other errors
+// *out holds the failure. The task writes *out until busy() is false: out must stay valid.
+// The text fields are final once state != RUNNING. An install keeps out->latest.
+// JOB_GET: url -> path (a partial file is deleted); maxLen = size limit in bytes (E_SPACE).
+Err  start(Job job, Status *out, const char *url = "", const char *path = "", size_t maxLen = 0);
+bool busy();
 
 }  // namespace NetFetch
