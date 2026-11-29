@@ -62,16 +62,16 @@ static void handleDns() {
   flush(true);
 
   // ---- Top 10 (since boot) ----
-  const Metrics::TopDomain *td[10];
+  Metrics::TopDomain td[10];
   int n = Metrics::topBlocked(td);
   p += "<div class=grid>";
   topStart(p, T(TOP_BLOCKED), n, T(DNS_COL_DOMAIN), T(TOP_TIMES));
   for (int i = 0; i < n; i++) {
-    const char *d = td[i]->d;
+    const char *d = td[i].d;
     size_t len = strlen(d);
     p += "<tr><td>";
     p += esc(d);
-    topNums(p, td[i]->n, dns.statBlocked);
+    topNums(p, td[i].n, dns.statBlocked);
     // "Allow" removes the rule that matched (a truncated name may not match it any more)
     const std::string *r = nullptr;
     const char *act = nullptr;
@@ -83,13 +83,13 @@ static void handleDns() {
     p += "</td></tr>";
   }
   topEnd(p, n);
-  const Metrics::TopIp *tc[10];
+  Metrics::TopIp tc[10];
   n = Metrics::topClients(tc);
   topStart(p, T(TOP_CLIENTS), n, T(DNS_COL_WHO), T(TOP_QUERIES));
   for (int i = 0; i < n; i++) {
     p += "<tr><td>";
-    p += IPAddress(tc[i]->ip).toString();
-    topNums(p, tc[i]->n, tot);
+    p += IPAddress(tc[i].ip).toString();
+    topNums(p, tc[i].n, tot);
     p += "</td></tr>";
   }
   topEnd(p, n);
@@ -149,8 +149,8 @@ static void handleDns() {
        "<div class=tw><table id=lg><tr><th>" + T(DNS_COL_WHEN) + "</th><th>" + T(DNS_COL_WHO) + "</th><th>" + T(DNS_COL_DOMAIN) +
        "</th><th></th></tr>";
   uint32_t now = millis();
-  for (int i = 0; i < dns.logCount(); i++) {
-    const DnsLogEntry &e = dns.logAt(i);
+  DnsLogEntry e;
+  for (int i = 0; dns.logCopy(i, e); i++) {
     bool blocked = e.src != RuleSource::None;
     p += "<tr data-d='" + esc(e.domain) + "'" + (blocked ? " class=b" : "") + "><td class=mut>" +
          fmtDur((now - e.ms) / 1000) + "</td><td class=mut>" + e.client.toString() + "</td><td>" + esc(e.domain) +

@@ -17,6 +17,8 @@ static Ring<SysSample, POINTS> sys;              // 6 B x 360
 static Ring<DnsSample, POINTS> dnsH;             // 8 B x 360
 static TopDomain topDom[TOP_SLOTS];
 static TopIp     topIp[TOP_SLOTS];
+// The top tables: the DNS path writes them, the web page reads them. Short work inside only.
+static portMUX_TYPE topMux = portMUX_INITIALIZER_UNLOCKED;
 
 // Space-Saving insert: bump a matching entry, or replace the smallest one (empty = 0)
 template <class E, class Match, class Set>
@@ -31,9 +33,13 @@ static void topAdd(E *t, Match match, Set set) {
   t[slot].n = base + 1;
 }
 
-// Indices of the 10 largest entries (selection; 32 entries is tiny)
+// The 10 largest entries (selection; 32 entries is tiny). Copies the table under the mux first.
 template <class E>
-static int topSort(const E *t, const E *out[10]) {
+static int topSort(const E *src, E out[10]) {
+  E t[TOP_SLOTS];
+  portENTER_CRITICAL(&topMux);
+  memcpy(t, src, sizeof(t));
+  portEXIT_CRITICAL(&topMux);
   bool used[TOP_SLOTS] = {};
   int k = 0;
   for (; k < 10; k++) {
@@ -42,20 +48,22 @@ static int topSort(const E *t, const E *out[10]) {
       if (!used[i] && t[i].n && (best < 0 || t[i].n > t[best].n)) best = i;
     if (best < 0) break;
     used[best] = true;
-    out[k] = &t[best];
+    out[k] = t[best];
   }
   return k;
 }
 
 void dnsQuery(uint32_t clientIp, const char *blocked) {
+  portENTER_CRITICAL(&topMux);
   topAdd(topIp, [&](const TopIp &e) { return e.ip == clientIp; }, [&](TopIp &e) { e.ip = clientIp; });
-  if (!blocked) return;
-  topAdd(topDom, [&](const TopDomain &e) { return strncmp(e.d, blocked, DOMAIN_LEN - 1) == 0; },
-         [&](TopDomain &e) { strlcpy(e.d, blocked, DOMAIN_LEN); });
+  if (blocked)
+    topAdd(topDom, [&](const TopDomain &e) { return strncmp(e.d, blocked, DOMAIN_LEN - 1) == 0; },
+           [&](TopDomain &e) { strlcpy(e.d, blocked, DOMAIN_LEN); });
+  portEXIT_CRITICAL(&topMux);
 }
 
-int topBlocked(const TopDomain *out[10]) { return topSort(topDom, out); }
-int topClients(const TopIp *out[10]) { return topSort(topIp, out); }
+int topBlocked(TopDomain out[10]) { return topSort(topDom, out); }
+int topClients(TopIp out[10]) { return topSort(topIp, out); }
 
 static uint16_t clamp16(uint32_t v) { return v > 65534 ? 65534 : v; }
 

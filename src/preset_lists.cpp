@@ -3,7 +3,8 @@
 #include <LittleFS.h>
 #include <esp_heap_caps.h>
 #include <esp_rom_crc.h>
-#include "app.h"              // dns: served between the read steps of a list load
+#include "app.h"              // feedWdt()
+#include "dns_lock.h"         // the DNS path reads s_hs/s_count under it
 #include "app_config.h"       // on/off in NVS
 #include "app_network.h"      // Net::internetOk(): downloads only while the internet is up
 #include "rule_list.h"        // fsReplace(), fsFree(), fsChanged()
@@ -51,7 +52,6 @@ static uint32_t s_count, s_crc, s_bytes;              // of the loaded file
 static uint32_t s_nextTry, s_lastCheck;               // millis()
 static bool     s_wait;                               // wait for s_nextTry (after a failure); false = act now
 static bool     s_checkDue;                           // fetch index.json at the next chance
-static bool     s_live;                               // loop() runs: dns is started
 
 uint32_t totalKb() { return LittleFS.totalBytes() / 1024; }
 uint32_t freeKb() {
@@ -60,9 +60,21 @@ uint32_t freeKb() {
 }
 
 // ================================================================ load / lookup
+// Replaces the active table under DnsLock and frees the old one after the unlock
+static void swapHashes(uint8_t *hs, uint32_t cnt) {
+  uint8_t *old;
+  {
+    DnsLock::Write w;
+    old = s_hs;
+    s_hs = hs;
+    s_count = cnt;
+  }
+  free(old);
+}
+
 // Loads the file p into a new PSRAM buffer and checks its header and crc. Then it frees the old
-// buffer. It reads CHUNK bytes per step and serves DNS between the steps (the old data stays in
-// use until the swap). On failure the old data stays active.
+// buffer. It reads CHUNK bytes per step; the old data stays in use until the swap.
+// On failure the old data stays active.
 // verifyOnly: check the header and crc through a small heap buffer; no PSRAM, no swap.
 // Returns E_NONE, E_FS (no file), E_BAD_FILE (the file is deleted) or E_MEM (no memory).
 static Err load(const char *p, bool verifyOnly = false) {
@@ -89,7 +101,6 @@ static Err load(const char *p, bool verifyOnly = false) {
     uint8_t *d = verifyOnly ? hs : hs + o;
     if (f.read(d, k) != k) e = E_BAD_FILE;
     c = esp_rom_crc32_le(c, d, k);                    // same as zlib.crc32 of the payload
-    if (s_live) dns.loop();
     feedWdt();                                        // a big list takes several seconds
   }
   f.close();
@@ -103,9 +114,7 @@ static Err load(const char *p, bool verifyOnly = false) {
     }
     return e;
   }
-  free(s_hs);                                         // swap: the new data replaces the old data
-  s_hs = hs;
-  s_count = cnt;
+  swapHashes(hs, cnt);                                // the new data replaces the old data
   s_crc = crc;
   s_bytes = len;
   LOGI("list", "%u hashes loaded, PSRAM free %u", (unsigned)cnt, (unsigned)ESP.getFreePsram());
@@ -245,9 +254,7 @@ uint32_t setEnabled(bool on) {
     s_wait = false;
     if (s_run != RUN_INDEX) s_checkDue = true;      // a running index job already brings the news
   } else {
-    free(s_hs);
-    s_hs = nullptr;
-    s_count = 0;
+    swapHashes(nullptr, 0);
     LittleFS.remove(PATH_BIN);
     fsChanged();
     s_state = OFF;
@@ -305,8 +312,7 @@ static void fileDone() {
   if (!fsReplace(PATH_TMP, PATH_BIN)) return finish(E_FS);
   e = load(PATH_BIN);
   if (e == E_MEM && s_hs) {
-    free(s_hs);
-    s_hs = nullptr;
+    swapHashes(nullptr, 0);
     e = load(PATH_BIN);
   }
   finish(e);
@@ -319,7 +325,6 @@ static bool startJob(Run r, const char *url, const char *path, size_t maxLen) {
 }
 
 void loop() {
-  s_live = true;
   if (s_run != RUN_NONE) {
     if (NetFetch::busy()) return;
     const Run r = s_run;

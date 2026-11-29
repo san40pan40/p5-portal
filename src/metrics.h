@@ -23,9 +23,9 @@ void loop();                                     // call from loop(): takes a sa
 // Called by the DNS filter for every query; blocked = the domain if a rule matched
 void dnsQuery(uint32_t clientIp, const char *blocked);
 
-// Top-10 in descending order; returns how many (entries with n > 0)
-int topBlocked(const TopDomain *out[10]);
-int topClients(const TopIp *out[10]);
+// Top-10 in descending order, copied into out; returns how many (entries with n > 0)
+int topBlocked(TopDomain out[10]);
+int topClients(TopIp out[10]);
 
 // GET /api/hist body (oldest -> newest), given to `out` in chunks of about 1 KB
 void writeHist(bool dns, void (*out)(const char *, size_t));

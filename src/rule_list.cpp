@@ -1,6 +1,7 @@
 #include "rule_list.h"
 #include "log.h"
 #include "app.h"            // feedWdt()
+#include "dns_lock.h"
 #include <LittleFS.h>
 
 // ================================================================ platform hooks of RuleCore
@@ -18,33 +19,60 @@ uint32_t ruleFreeHeap() { return ESP.getFreeHeap(); }
 // ================================================================ changes
 // Many lines (the add form)
 int RuleList::add(const String &text) {
-  const int added = addText(text.c_str(), text.length());
+  int added;
+  {
+    DnsLock::Write w;
+    added = addText(text.c_str(), text.length());
+  }
   if (added) save();
   return added;
 }
 
+void RuleList::importBegin(bool replace) {
+  DnsLock::Write w;
+  RuleCore::importBegin(replace);
+}
+
+void RuleList::importData(const uint8_t *buf, size_t len) {
+  DnsLock::Write w;                              // replace mode clears the rules at the first valid line
+  RuleCore::importData(buf, len);
+}
+
 bool RuleList::importEnd() {
-  importFinish();
+  {
+    DnsLock::Write w;
+    importFinish();
+  }
   if (importAdded()) save();
   return importAdded() > 0;
 }
 
 // The upload broke off: drop what was parsed (replace may have cleared the list) and reload the file
 void RuleList::importAbort() {
-  importReset();
-  load();
+  {
+    DnsLock::Write w;
+    importReset();
+  }
+  load();                                        // takes the lock itself
 }
 
 bool RuleList::remove(const String &rule) {
   std::string r;
-  if (!normalize(rule.c_str(), rule.length(), r) || !erase(r)) return false;
+  if (!normalize(rule.c_str(), rule.length(), r)) return false;
+  {
+    DnsLock::Write w;
+    if (!erase(r)) return false;
+  }
   save();
   return true;
 }
 
 void RuleList::resetToDefaults() {
-  clearRules();
-  for (size_t i = 0; i < _defaultCount; i++) insert(_defaults[i]);
+  {
+    DnsLock::Write w;
+    clearRules();
+    for (size_t i = 0; i < _defaultCount; i++) insert(_defaults[i]);
+  }
   save();
 }
 
@@ -94,8 +122,12 @@ bool fsReplace(const char *tmp, const char *dst) {
   return ok;
 }
 
+// The lock covers each RAM change, not the file reads: DNS answers between the blocks
 bool RuleList::load() {
-  clearRules();
+  {
+    DnsLock::Write w;
+    clearRules();
+  }
   // If power was lost between remove and rename, only the temp file exists
   String tmp = String(_file) + ".tmp";
   String path = LittleFS.exists(_file) ? String(_file) : LittleFS.exists(tmp) ? tmp : String();
@@ -105,15 +137,22 @@ bool RuleList::load() {
   }
   File f = LittleFS.open(path, "r");
   if (!f) return false;
-  loadBegin(f.size());
+  {
+    DnsLock::Write w;
+    loadBegin(f.size());
+  }
   // Read in 1 KB blocks and split lines ourselves (byte-by-byte Stream reads are very slow).
   uint8_t buf[1024];
   while (!_full) {                               // at the limit: keep what fits, skip the rest
     size_t n = f.read(buf, sizeof(buf));
     if (!n) break;
+    DnsLock::Write w;
     loadData(buf, n);
   }
-  loadEnd();
+  {
+    DnsLock::Write w;
+    loadEnd();
+  }
   f.close();
   if (_full) LOGW("list", "%s: limit reached, loaded %u rules, saving disabled", _file, (unsigned)size());
   return true;

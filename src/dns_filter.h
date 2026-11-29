@@ -16,6 +16,8 @@
  */
 #include <Arduino.h>
 #include <WiFiUdp.h>
+#include <atomic>
+#include <freertos/FreeRTOS.h>          // portMUX_TYPE
 #include "rule_list.h"
 #include "ring.h"
 
@@ -54,14 +56,15 @@ public:
   bool setStaAddrs(IPAddress self, IPAddress gateway);
   // nullptr = accepted; otherwise the reason the address is not allowed (then it is not changed)
   const char *setUpstream(IPAddress ip);
-  IPAddress upstream() const { return _upstream; }
+  IPAddress upstream() const { return IPAddress(_upstream.load()); }
 
   // ---- Statistics and log ----
   // statFailed: upstream did not answer, was unreachable, or the query was evicted from a full queue
   uint32_t statTotal = 0, statBlocked = 0, statForwarded = 0, statFailed = 0;
   uint32_t statUpMs = 0, statUpN = 0;            // sum / count of upstream answer times (for the average)
+  uint32_t statLockMiss = 0;                     // DnsLock timeouts: the query got SERVFAIL
   int  logCount() const { return _log.count(); }
-  const DnsLogEntry &logAt(int i) const { return _log.at(i); }   // 0 = newest
+  bool logCopy(int i, DnsLogEntry &out) const;   // 0 = newest; false = no such entry
 
 private:
   static const int Q_MAX = 64;                    // longest question we keep for a SERVFAIL
@@ -94,11 +97,14 @@ private:
   WiFiUDP   _srv;                                 // client socket (port 53)
   WiFiUDP   _up;                                  // upstream socket
   IPAddress _apIp, _apMask, _staSelf, _staGw;
-  IPAddress _upstream = defaultUpstream();
+  std::atomic<uint32_t> _upstream{(uint32_t)defaultUpstream()};   // read by the DNS path, written by loopTask
+  std::atomic<bool>     _flushReq{false};        // the upstream changed: the DNS path resets its upstream state
+  std::string _key;                              // lookup buffer of the DNS path (no malloc per query)
   bool      _enabled = true;
   bool      _listening = false;               // the port 53 socket is bound
   uint8_t   _buf[1500];
   Pending   _pend[MAX_PENDING];
   RuleList  _block, _bypass;
   Ring<DnsLogEntry, 60> _log;
+  mutable portMUX_TYPE  _logMux = portMUX_INITIALIZER_UNLOCKED;   // _log: only memcpy inside
 };

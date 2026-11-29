@@ -3,18 +3,33 @@
  * RuleList — a list of domain-blocking rules stored in a file on LittleFS.
  * Used twice: the blocklist (/blocklist.txt) and the DoH/DoT server list (/doh.txt).
  * The rule set itself (types, parsing, matching) is in rule_core.h.
+ * The DNS path reads the rule set under DnsLock. All writes run on loopTask: each write takes
+ * DnsLock::Write only around the RAM change, never around a file access.
+ * Reads on loopTask (pages, export, save) need no lock: no other task writes.
  */
 #include <Arduino.h>
 #include "rule_core.h"
 
-class RuleList : public RuleCore {
+class RuleList : protected RuleCore {
 public:
+  // Read API (no lock on loopTask; the DNS path holds DnsLock::Read)
+  using RuleCore::size;
+  using RuleCore::forEach;
+  using RuleCore::page;
+  using RuleCore::match;
+  using RuleCore::limitHit;
+  using RuleCore::truncated;
+  using RuleCore::importAdded;
+  using RuleCore::importSkipped;
+
   RuleList(const char *file, const char *const *defaults, size_t defaultCount)
     : _file(file), _defaults(defaults), _defaultCount(defaultCount) {}
 
   bool load();                                    // from the file; no file -> the default list
   void resetToDefaults();                         // restore the default list and save it
   int  add(const String &text);                   // many rules (hosts format too); returns how many were added
+  void importBegin(bool replace);                 // see RuleCore; these take DnsLock::Write
+  void importData(const uint8_t *buf, size_t len);
   bool importEnd();                               // true if anything was added; saves once
   void importAbort();                             // upload broke off: reload the saved file, save nothing
   bool remove(const String &rule);

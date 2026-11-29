@@ -48,7 +48,12 @@ public:
   void loadData(const uint8_t *buf, size_t len);
   void loadEnd();
   void forEach(const std::function<void(const std::string &)> &f) const;   // every rule, any order
-  const std::string *match(const char *name, size_t len) const;   // matching rule or nullptr
+  // Matching rule or nullptr. key: the caller's lookup buffer (reused: no malloc per query).
+  const std::string *match(const char *name, size_t len, std::string &key) const;
+  const std::string *match(const char *name, size_t len) const {
+    std::string key;
+    return match(name, len, key);
+  }
   // A page for display: rules containing q (empty = all), alphabetical, page number pg of
   // `per` items. pg past the end moves to the last page. `matched` = total matches.
   // Only sorts up to the end of the requested page, not the whole list.
@@ -80,5 +85,4 @@ private:
   std::string        _line;                       // splitLines(): the current line
   bool               _lineLong = false;           // ...it was longer than LINE_CAP
   std::vector<const std::string *> _wild;         // raw *suffix rules only
-  mutable std::string _key;                       // reused lookup key — no malloc per query
 };

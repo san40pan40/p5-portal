@@ -19,6 +19,7 @@
 #include <esp_ota_ops.h>
 #include <esp_task_wdt.h>
 #include "app.h"
+#include "dns_lock.h"
 #include "app_config.h"
 #include "app_network.h"
 #include "app_board.h"
@@ -109,6 +110,7 @@ void setup() {
   Net::begin();
 
   // DNS on port 53 (AP clients + home network); allowed queries go to the upstream resolver
+  DnsLock::begin();                         // before the first list load
   dns.loadLists();
   PresetLists::begin();                     // downloaded blocklists (/bl), checked after the user's list
   dns.begin(Config::AP_IP, Config::AP_MASK);

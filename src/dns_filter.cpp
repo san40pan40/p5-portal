@@ -1,5 +1,6 @@
 #include "dns_filter.h"
 #include "anti_bypass.h"      // AntiBypass::enabled() — whether the DoH list applies
+#include "dns_lock.h"         // the rule sets and the preset table are read under it
 #include "dns_wire.h"         // DnsWire:: name parser, local zones, canaries, OPT check
 #include "i18n.h"             // UI texts: why the filter rejects an upstream
 #include "metrics.h"          // charts history + top tables
@@ -24,6 +25,7 @@ static const char *const DEFAULT_BYPASS[] = {
 
 static const uint16_t UPSTREAM_LOCAL_PORT = 53530;
 static const uint32_t UPSTREAM_TIMEOUT_MS = 3000;
+static const uint32_t LOCK_WAIT_MS = 500;       // longest wait for DnsLock; then the query gets SERVFAIL
 static const uint8_t  RRTYPE_OPT = 41;          // EDNS0 OPT record (lwIP has no constant for it)
 static const uint32_t LOCAL_TTL = 60;           // TTL of our own records and SOA MINIMUM (negative cache time)
 // Largest UDP answer we ask the upstream for. 1232 is the "DNS Flag Day 2020" value:
@@ -71,20 +73,27 @@ const char *DnsFilter::forbiddenUpstream(IPAddress ip) const {
 
 const char *DnsFilter::setUpstream(IPAddress ip) {
   const char *why = forbiddenUpstream(ip);
-  if (!why) _upstream = ip;
+  if (!why && (uint32_t)ip != _upstream.load()) {
+    _upstream = (uint32_t)ip;
+    _flushReq = true;
+  }
   return why;
 }
 
 bool DnsFilter::setStaAddrs(IPAddress self, IPAddress gateway) {
   _staSelf = self;
   _staGw   = gateway;
-  if (!forbiddenUpstream(_upstream)) return false;
-  _upstream = defaultUpstream();
+  if (!forbiddenUpstream(upstream())) return false;
+  _upstream = (uint32_t)defaultUpstream();
+  _flushReq = true;
   return true;
 }
 
 // ================================================================ main loop
 void DnsFilter::loop() {
+  // 0) the upstream changed. Nothing to reset yet: the answer cache and the fallback state come later.
+  _flushReq.exchange(false);
+
   // 1) client queries (at most 8 per pass, so the web server gets its turn too)
   for (int i = 0; i < 8; i++) {
     if (_srv.parsePacket() <= 0) break;
@@ -149,27 +158,37 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
     return sendReply(qEnd, qtype, ip, port, loc == DnsWire::LOCAL_NXDOMAIN ? RC_NXDOMAIN : RC_OK, opt,
                      (int)zone, loc == DnsWire::LOCAL_LOOPBACK ? ADDR_LOOP : ADDR_NONE);
   }
-  const std::string *rule = nullptr;
   const char *ruleTxt = nullptr;                 // for the log: rule text, or the matching suffix of a preset
+  char ruleBuf[sizeof(DnsLogEntry::rule)];       // copy of the rule text: the rule may go after the unlock
   int list = -1;
   size_t sfx = 0;
   RuleSource src = RuleSource::None;
   uint8_t rcode = RC_OK;
   if (_enabled) {
+    // One short critical section: matches and the rule copy only. No log, no send inside.
+    DnsLock::Read lk(LOCK_WAIT_MS);
+    if (!lk) {
+      statLockMiss++;
+      return sendReply(qEnd, qtype, ip, port, RC_SERVFAIL, opt);
+    }
+    const std::string *rule = nullptr;
     if (DnsWire::isCanary(name, n)) {
       ruleTxt = name;                            // canary -> "does not exist": the client uses us
       src = RuleSource::Canary;
       rcode = RC_NXDOMAIN;
-    } else if (AntiBypass::enabled() && (rule = _bypass.match(name, n))) {
+    } else if (AntiBypass::enabled() && (rule = _bypass.match(name, n, _key))) {
       src = RuleSource::Bypass;                  // DoH/DoT server
-    } else if ((rule = _block.match(name, n))) {
+    } else if ((rule = _block.match(name, n, _key))) {
       src = RuleSource::Blocklist;               // user blocklist
     } else if ((list = PresetLists::match(name, n, sfx)) >= 0) {
       src = RuleSource::Preset;                  // downloaded preset list
       ruleTxt = name + sfx;
     }
+    if (rule) {
+      strlcpy(ruleBuf, rule->c_str(), sizeof(ruleBuf));
+      ruleTxt = ruleBuf;
+    }
   }
-  if (rule) ruleTxt = rule->c_str();
   addLog(name, ruleTxt, src, ip, list < 0 ? 0 : list);
   Metrics::dnsQuery((uint32_t)ip, ruleTxt ? name : nullptr);
 
@@ -288,7 +307,7 @@ void DnsFilter::forward(int len, int qEnd, uint16_t qtype, IPAddress ip, uint16_
   p.ip       = ip;
   p.port     = port;
   p.ms       = now;
-  p.upstream = _upstream;
+  p.upstream = upstream();
   p.flags    = _buf[2];
   p.opt      = opt;
   const int qn = qEnd - SIZEOF_DNS_HDR;          // name + type + class
@@ -304,7 +323,7 @@ void DnsFilter::forward(int len, int qEnd, uint16_t qtype, IPAddress ip, uint16_
   }
 
   wr16(_buf, id);
-  _up.beginPacket(_upstream, DNS_SERVER_PORT);
+  _up.beginPacket(p.upstream, DNS_SERVER_PORT);
   _up.write(_buf, len);
   if (_up.endPacket()) {
     statForwarded++;
@@ -333,12 +352,24 @@ void DnsFilter::handleUpstreamReply(int len, IPAddress from) {
 }
 
 // ================================================================ log
+// The entry is filled outside the mux; only the copy into the ring runs inside it
 void DnsFilter::addLog(const char *domain, const char *rule, RuleSource src, IPAddress ip, uint8_t list) {
-  DnsLogEntry &e = _log.next();                  // filled in place
+  DnsLogEntry e;
   strlcpy(e.domain, domain, sizeof(e.domain));
   strlcpy(e.rule, rule ? rule : "", sizeof(e.rule));
   e.src    = src;
   e.list   = list;
   e.client = ip;
   e.ms     = millis();
+  portENTER_CRITICAL(&_logMux);
+  memcpy((void *)&_log.next(), &e, sizeof(e));
+  portEXIT_CRITICAL(&_logMux);
+}
+
+bool DnsFilter::logCopy(int i, DnsLogEntry &out) const {
+  portENTER_CRITICAL(&_logMux);
+  const bool ok = i >= 0 && i < _log.count();
+  if (ok) memcpy((void *)&out, &_log.at(i), sizeof(out));
+  portEXIT_CRITICAL(&_logMux);
+  return ok;
 }

@@ -14,14 +14,14 @@ static inline bool isSep(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 // For each suffix: a hash lookup of "site.com" (domain + subdomains) and of "*.site.com"
 // (subdomains only — so only when at least one more label is on the left).
 // Finally, scan the raw *suffix rules.
-const std::string *RuleCore::match(const char *name, size_t len) const {
+const std::string *RuleCore::match(const char *name, size_t len, std::string &key) const {
   for (size_t pos = 0; pos < len;) {
-    _key.assign(name + pos, len - pos);
-    auto it = _set.find(_key);
+    key.assign(name + pos, len - pos);
+    auto it = _set.find(key);
     if (it != _set.end()) return &*it;
     if (pos > 0) {
-      _key.insert(0, "*.");
-      it = _set.find(_key);
+      key.insert(0, "*.");
+      it = _set.find(key);
       if (it != _set.end()) return &*it;
     }
     const char *dot = (const char *)memchr(name + pos, '.', len - pos);
