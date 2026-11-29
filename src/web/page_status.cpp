@@ -174,12 +174,12 @@ static void handleApiStatus() {
   char j[640];
   snprintf(j, sizeof(j),
            "{\"hd\":[\"\",\"%s\"],\"ht\":\"%s\",\"cl\":\"%s\",\"in\":[\"%s\",\"%s\"],\"inl\":\"%s\",\"rs\":[\"%s\",\"%s\"],"
-           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"ram\":\"%s\"}",
+           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"fallback\":%u,\"pdown\":%u,\"ram\":\"%s\"}",
            hc, ht, clients().c_str(), inetVal(inet, n.ms).c_str(), inetCls(inet),
            inetLabel(inet), rssiVal(sta, rssi).c_str(), rssiCls(sta, rssi), rssiLabel(sta, rssi).c_str(),
            fmtDur(Net::uptimeSec()).c_str(), (unsigned)dns.statTotal, (unsigned)dns.statBlocked, blockedLabel().c_str(),
            (unsigned)dns.statForwarded, (unsigned)dns.statFailed, (unsigned)dns.statLimited,
-           (unsigned)dns.statSpoof, freeRam().c_str());
+           (unsigned)dns.statSpoof, (unsigned)dns.statFallback, (unsigned)dns.primaryDown(), freeRam().c_str());
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", j);
 }

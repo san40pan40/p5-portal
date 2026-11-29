@@ -59,6 +59,11 @@ public:
   // nullptr = accepted; otherwise the reason the address is not allowed (then it is not changed)
   const char *setUpstream(IPAddress ip);
   IPAddress upstream() const { return IPAddress(_upstream.load()); }
+  // Fallback server for the upstream: 1.1.1.1 for Quad9, else 9.9.9.9; 0.0.0.0 for a private upstream
+  static IPAddress secondaryFor(IPAddress primary);
+  IPAddress secondary() const { return secondaryFor(upstream()); }
+  // The upstream missed 3 answers in a row: for 60 s queries go to the secondary first
+  bool primaryDown() const { return _primDown.load(); }
 
   // ---- Statistics and log ----
   // statFailed: upstream did not answer, was unreachable, or the query was evicted from a full queue
@@ -67,26 +72,29 @@ public:
   uint32_t statLockMiss = 0;                     // DnsLock timeouts: the query got SERVFAIL
   uint32_t statLimited = 0;                      // client over its rate (dropped) or with 16 open queries (SERVFAIL)
   uint32_t statSpoof = 0;                        // upstream packets that match no open query (dropped)
+  uint32_t statFallback = 0;                     // queries sent to the second server
   int  logCount() const { return _log.count(); }
   bool logCopy(int i, DnsLogEntry &out) const;   // 0 = newest; false = no such entry
   uint32_t stackFree() const;                    // lowest free stack of the DNS task in bytes
 
 private:
-  static const int Q_MAX = 64;                    // longest question we keep for a SERVFAIL
+  static const int RAW_MAX = 320;                 // bytes of a query kept in its raw slot (PSRAM)
+  enum State : uint8_t { FREE, WAIT1, WAIT2 };    // WAIT1: only srv1 asked; WAIT2: both asked (or no srv2)
   struct Pending {                                // a query waiting for the upstream answer
-    bool      used = false;
+    State     state = FREE;
+    uint8_t   bad = 0;                            // bit 0: srv1, bit 1: srv2 answered SERVFAIL or REFUSED
     uint16_t  newId = 0, origId = 0;
-    IPAddress ip, upstream;                       // client, and the server we forwarded to
+    IPAddress ip;                                 // client
     uint16_t  port = 0;
-    uint32_t  ms = 0;
+    IPAddress srv1, srv2;                         // first and second server; srv2 = 0.0.0.0: no fallback
+    uint32_t  t0 = 0;                             // millis() of the first send
     int       fd = -1;                            // upstream socket of the query: the reply must come on it
     uint64_t  h48 = 0;                            // question hash, type and class: the reply must repeat them
     uint16_t  qtype = 0, qclass = 0;
     int8_t    cli = -1;                           // index in _cli
-    uint8_t   flags = 0;                          // header byte 2 of the query (opcode, RD)
     bool      opt = false;                        // the query had an EDNS0 OPT record
-    uint8_t   qLen = 0;                           // question bytes in q; 0 = too long, no SERVFAIL
-    uint8_t   q[Q_MAX];                           // question: name + type + class (for SERVFAIL)
+    uint16_t  len = 0;                            // query bytes in the raw slot; 0 = too long to send again
+    uint16_t  qEnd = 0;                           // end of the question: the slot always holds it (for SERVFAIL)
   };
   static const int MAX_PENDING = 64;              // queries come from the AP and the home network
   struct Ask {                                    // the parsed client query, for forward()
@@ -111,12 +119,18 @@ private:
   void run();                                     // the DNS task: never returns
   void openSockets();                             // binds the sockets that are not open yet
   bool readSocket(int fd, bool client);           // up to 8 packets; true = 8 read, more can wait
-  void rotate(uint32_t now);
-  void closeDrain();                      // gives one upstream socket a new random port
+  void rotate(uint32_t now);                      // gives one upstream socket a new random port
+  void closeDrain();                              // closes the drain socket
   void expire(uint32_t now);
   bool allowedSource(IPAddress ip) const;         // AP subnet or home subnet
   int  clientSlot(uint32_t ip, uint32_t now);     // -1 = over the rate limit or no free slot
   void release(Pending &p);
+  uint8_t *raw(const Pending &p) { return _raw + (&p - _pend) * RAW_MAX; }
+  bool sendUp(Pending &p, IPAddress srv, const uint8_t *b, int len);   // false = not sent
+  void escalate(Pending &p);                      // asks srv2; SERVFAIL if that is not possible
+  void fail(Pending &p);                          // SERVFAIL to the client, frees the slot
+  void primaryMiss(uint32_t now);
+  void primaryAnswered();
   void sendTo(const uint8_t *b, int len, IPAddress ip, uint16_t port);
   void handleQuery(int len, IPAddress ip, uint16_t port);
   void handleUpstreamReply(int fd, int len, IPAddress from, uint16_t port);
@@ -137,6 +151,10 @@ private:
   int       _fdDrain = -1;                        // the last rotated-out socket: gets late answers for 3 s
   uint32_t  _drainMs = 0, _rotMs = 0, _rotLogMs = 0, _spoofLogMs = 0;
   uint8_t   _rotNext = 0;
+  uint8_t   _missRun = 0;                         // WAIT1 timeouts of the primary in a row
+  uint32_t  _downMs = 0;                          // when the primary went down
+  std::atomic<bool> _primDown{false};
+  uint8_t  *_raw = nullptr;                       // MAX_PENDING raw slots of RAW_MAX bytes (PSRAM)
   Client    _cli[MAX_CLIENTS];
   TaskHandle_t _task = nullptr;
   IPAddress _apIp, _apMask, _staSelf, _staGw;

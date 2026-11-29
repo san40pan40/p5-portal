@@ -35,6 +35,13 @@ static void topNums(String &p, uint32_t n, uint32_t of) {
 static void topEnd(String &p, int n) { p += n ? "</table></div></section>" : "</section>"; }
 
 // Streamed card by card: the blocklist can be large
+// Read-only text under the upstream field: the fallback server and its state
+static String fallbackHint() {
+  const IPAddress sec = dns.secondary();
+  if (!(uint32_t)sec) return T(DNS_UP_FB_NONE);
+  return String(T(DNS_UP_FALLBACK)) + sec.toString() + (dns.primaryDown() ? T(DNS_UP_FB_DOWN) : T(DNS_UP_FB_HINT));
+}
+
 static void handleDns() {
   beginPage(T(MENU_FILTER), "/dns");
   String p;
@@ -100,7 +107,7 @@ static void handleDns() {
   p += "<div class=grid>" + card("") +
        toggleRow(T(MENU_FILTER), dns.enabled(), "/dns/toggle") + "<form method=POST action='/dns/upstream'><label class=f><span>" +
        T(DNS_UPSTREAM_LABEL) + "</span><span class=row><input name=up value='" + dns.upstream().toString() + "'><button>" +
-       T(SAVE) + "</button></span></label></form></section>";
+       T(SAVE) + "</button></span></label><p class=hint>" + fallbackHint() + "</p></form></section>";
   flush(true);
 
   p += card(T(DNS_BLOCK_CARD)) + "<form method=POST action='/dns/add'><label class=f><span>" + T(DNS_DOMAINS) +

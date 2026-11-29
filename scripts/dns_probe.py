@@ -7,11 +7,14 @@
 #   uv run scripts/dns_probe.py burst      [--ip 192.168.50.62] [--count 200] [--rate 40] [--local] [--at-once]
 #   uv run scripts/dns_probe.py slowexport [--ip ...] [--rate 20] [--path /dns/export] [--kbps 1]
 #   uv run scripts/dns_probe.py spray      [--ip ...] [--rounds 1] [--pps 3000]
+#   uv run scripts/dns_probe.py blackhole  [--ip ...] [--count 60] [--rate 10]
 # burst: send --count queries at --rate per second. Print answered, timeouts, p50 and p99.
 # --local asks only blocked names: then the upstream does not count.
 # --at-once sends all queries without a pause: the client rate limit must drop some ("limited").
 # spray: send forged answers (source port 53) to all ports 49152-65535 and real queries meanwhile.
 # Every answer must be real, and the board must count the forged packets ("spoof").
+# blackhole: set the upstream to 192.0.2.1 (no answer), run a burst, then always restore the upstream.
+# The first answers take about 0.9 s (fallback); after 3 misses the fallback server goes first.
 # burst and spray print the change of the "limited" and "spoof" counters from /api/status.
 # slowexport: read an HTTP page very slowly and send queries at the same time.
 # It asks only blocked names: the board answers them itself, so the upstream speed does not count.
@@ -26,8 +29,11 @@ import socket
 import struct
 import sys
 import time
+import re
+import urllib.parse
 import urllib.request
 
+BLACKHOLE = "192.0.2.1"                           # TEST-NET-1: nobody answers
 SPRAY_IP = bytes([6, 6, 6, 6])                   # the address in the forged answers
 
 NAMES = ["example.com", "wikipedia.org", "github.com", "cloudflare.com", "python.org",
@@ -276,9 +282,52 @@ def cmd_slowexport(a):
     return ok
 
 
+def get_upstream(ip):
+    """The upstream from the /dns page (the value of the "up" field)."""
+    with urllib.request.urlopen(f"http://{ip}/dns", timeout=10) as r:
+        m = re.search(r"name=up value='([0-9.]+)'", r.read().decode("utf-8", "replace"))
+    if not m:
+        raise RuntimeError("no upstream field on /dns")
+    return m.group(1)
+
+
+def set_upstream(ip, up):
+    """The same POST as the Save button on /dns."""
+    data = urllib.parse.urlencode({"up": up}).encode()
+    with urllib.request.urlopen(urllib.request.Request(f"http://{ip}/dns/upstream", data=data), timeout=10):
+        pass
+
+
+def status(ip):
+    with urllib.request.urlopen(f"http://{ip}/api/status", timeout=5) as r:
+        return json.load(r)
+
+
+def cmd_blackhole(a):
+    old = get_upstream(a.ip)
+    print(f"upstream {old} -> {BLACKHOLE}")
+    try:
+        set_upstream(a.ip, BLACKHOLE)
+        st0 = status(a.ip)
+        p = Prober(a.ip)
+        p.run(a.count, a.rate)
+        st1 = status(a.ip)
+    finally:
+        set_upstream(a.ip, old)
+        print(f"upstream restored: {get_upstream(a.ip)}")
+    lat = [(p.answers[i] - t) * 1000 if i in p.answers else None for i, t in p.sent.items()]
+    ms = lambda v: "-" if v is None else f"{v:.0f}"
+    late = [v for v in lat[len(lat) // 2:] if v is not None]
+    ans, to, p50, p99 = p.result()
+    print("first 12 answers (ms): " + " ".join(ms(v) for v in lat[:12]))
+    print(f"BLACKHOLE " + fmt(ans, to, p50, p99) + f"; second half p50 {ms(percentile(late, 50))} ms; "
+          f"fallback +{st1.get('fallback', 0) - st0.get('fallback', 0)}, primary down {st1.get('pdown')}")
+    return to == 0 and st1.get("pdown") == 1 and get_upstream(a.ip) == old
+
+
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="DNS load probes for the board")
-    ap.add_argument("cmd", choices=["burst", "slowexport", "spray"])
+    ap.add_argument("cmd", choices=["burst", "slowexport", "spray", "blackhole"])
     ap.add_argument("--ip", default=os.environ.get("P5_IP", "192.168.50.62"))
     ap.add_argument("--count", type=int, default=200, help="burst: queries")
     ap.add_argument("--rate", type=float, default=None, help="queries per second (burst 40, slowexport 20)")
@@ -292,7 +341,7 @@ def parse_args(argv=None):
     ap.add_argument("--limit", type=float, default=100.0, help="slowexport: longest answer time in ms")
     a = ap.parse_args(argv)
     if a.rate is None:
-        a.rate = 40.0 if a.cmd == "burst" else 20.0
+        a.rate = {"burst": 40.0, "blackhole": 10.0}.get(a.cmd, 20.0)
     if a.rate <= 0 or a.count <= 0:
         ap.error("--rate and --count must be above 0")
     return a
@@ -300,7 +349,7 @@ def parse_args(argv=None):
 
 def main(argv=None):
     a = parse_args(argv)
-    ok = {"burst": cmd_burst, "slowexport": cmd_slowexport, "spray": cmd_spray}[a.cmd](a)
+    ok = {"burst": cmd_burst, "slowexport": cmd_slowexport, "spray": cmd_spray, "blackhole": cmd_blackhole}[a.cmd](a)
     return 0 if ok else 1
 
 
