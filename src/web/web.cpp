@@ -38,13 +38,80 @@ static bool sameOrigin() {
   return host.equalsIgnoreCase(server.hostHeader());
 }
 
+// DNS rebinding protection: a foreign site can make its own name point to our IP. The browser then
+// sends that name in the Host header. So only a Host that is an IPv4 address is accepted.
+static bool hostOk() {
+  String h = server.hostHeader();
+  int c = h.indexOf(':');
+  if (c >= 0) h.remove(c);
+  IPAddress a;
+  return a.fromString(h);
+}
+
 // Panel login (HTTP Basic Auth). The check runs only when the login switch is on.
 static bool credsOk() {
   const Config::Settings &s = Config::settings;
   return !s.webAuth || server.authenticate(s.webUser.c_str(), s.webPass.c_str());
 }
 
-bool accessOk() { return sameOrigin() && credsOk(); }
+// Login limit: after LOCK_N different wrong passwords, one client IP gets 429 for LOCK_MS.
+// The same wrong value again does not count: open tabs keep polling with old credentials.
+// The table keeps 4 IPs. A locked entry is never replaced: when all are locked, a wrong
+// password from a new IP also gets 429, but a correct password still works.
+static const uint8_t  LOCK_N   = 5;
+static const uint32_t LOCK_MS  = 30000;
+static const uint32_t FORGET_MS = 600000;          // forget the count after 10 min without a failure
+struct LoginFail { uint32_t ip, t, h; uint8_t n; };   // t = time of the last counted failure, h = its hash
+static LoginFail s_fail[4];
+
+static uint32_t age(const LoginFail &f) { return millis() - f.t; }
+static bool locked(const LoginFail &f) { return f.n >= LOCK_N && age(f) < LOCK_MS; }
+
+// The entry of ip, or nullptr. An expired lock or an old count starts again from 0.
+static LoginFail *failOf(uint32_t ip) {
+  for (auto &f : s_fail)
+    if (f.ip == ip) {
+      if ((f.n >= LOCK_N && age(f) >= LOCK_MS) || age(f) >= FORGET_MS) f.n = 0;
+      return &f;
+    }
+  return nullptr;
+}
+
+static uint32_t clientIp() { return (uint32_t)server.client().remoteIP(); }
+
+static uint32_t secsLeft(const LoginFail &f) { return (LOCK_MS - age(f) + 999) / 1000; }
+
+// Seconds of lock left for this client, 0 = not locked
+static uint32_t lockLeft() {
+  if (!Config::settings.webAuth) return 0;
+  LoginFail *f = failOf(clientIp());
+  return f && locked(*f) ? secsLeft(*f) : 0;
+}
+
+// Counts a wrong password. Returns 0, or the seconds of a global lock (all entries locked).
+static uint32_t loginFailed() {
+  const String &a = server.header("Authorization");
+  uint32_t h = 2166136261u;                        // FNV-1a of the Authorization value
+  for (size_t i = 0; i < a.length(); i++) h = (h ^ (uint8_t)a[i]) * 16777619u;
+  const uint32_t ip = clientIp();
+  LoginFail *f = failOf(ip);
+  if (!f) {                                        // a new IP: a free entry, else the oldest unlocked one
+    uint32_t left = UINT32_MAX;
+    for (auto &e : s_fail) {
+      if (locked(e)) { left = min(left, secsLeft(e)); continue; }
+      if (!f || !e.ip || (f->ip && age(e) > age(*f))) f = &e;
+    }
+    if (!f) return left;
+    *f = {ip, 0, 0, 0};
+  }
+  if (f->n && f->h == h) return 0;                 // the same wrong value again
+  f->h = h;
+  f->t = millis();
+  if (++f->n == LOCK_N) LOGW("web", "login locked for 30 s: %s", server.client().remoteIP().toString().c_str());
+  return 0;
+}
+
+bool accessOk() { return hostOk() && sameOrigin() && !lockLeft() && credsOk(); }
 
 // Refused requests can come in floods: at most one log line each 10 s. When the window ends,
 // the next request logs how many refusals the window skipped.
@@ -57,20 +124,39 @@ static void refused(const char *what) {
   LOGW("web", "%s %s from %s", what, server.uri().c_str(), server.client().remoteIP().toString().c_str());
 }
 
-// false: the refusal is already sent
+// false: the refusal is already sent. true: the security headers are set for the reply.
 static bool allowed() {
   if (s_refMore && millis() - s_refT >= 10000) {
     LOGW("web", "%u more refused requests", s_refMore);
     s_refMore = 0;
   }
-  if (!sameOrigin()) {
+  uint32_t left;
+  if (!hostOk()) {
+    refused("refused host");
+    server.send(403, "text/plain", "Forbidden: use the IP address");
+  } else if (!sameOrigin()) {
     refused("refused cross-site");
     server.send(403, "text/plain", "Forbidden: cross-site request");
+  } else if ((left = lockLeft())) {
+    server.sendHeader("Retry-After", String(left));
+    server.send(429, "text/plain", T(WEB_TOO_MANY));
   } else if (!credsOk()) {
-    // The browser asks first without a password: log only a wrong password
-    if (server.hasHeader("Authorization")) refused("wrong password for");
+    // The browser asks first without a password: count and log only a wrong password
+    if (server.hasHeader("Authorization")) {
+      refused("wrong password for");
+      if ((left = loginFailed())) {
+        server.sendHeader("Retry-After", String(left));
+        server.send(429, "text/plain", T(WEB_TOO_MANY));
+        return false;
+      }
+    }
     server.requestAuthentication(BASIC_AUTH, "P5 Portal");
   } else {
+    if (Config::settings.webAuth)
+      if (LoginFail *f = failOf(clientIp())) f->n = 0;   // a correct password resets the count
+    server.sendHeader("X-Frame-Options", "DENY");
+    server.sendHeader("Content-Security-Policy", "frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+    server.sendHeader("X-Content-Type-Options", "nosniff");
     return true;
   }
   return false;
@@ -197,6 +283,8 @@ String fetchErrText(const NetFetch::Status &st) {
     case E_SPACE:    return T(FW_E_SPACE) + String(st.code) + T(FW_E_SPACE_FREE) + st.detail + T(FW_E_SPACE_OFF);
     case E_BAD_FILE: return T(FW_E_BAD_FILE);
     case E_FS:       return T(FW_E_FS);
+    case E_NOT_P5:   return T(FW_E_NOT_P5);
+    case E_NO_TAG:   return T(FW_E_NO_TAG);
     case E_MEM:      return T(FW_E_MEM);
     default:         return "";
   }

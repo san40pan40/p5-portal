@@ -5,7 +5,7 @@
  * created per job and deletes itself when done. CA check: the built-in Mozilla bundle.
  *
  * Jobs: firmware version check (GitHub "latest release" redirect), firmware install
- * (release asset firmware.bin -> Update), and a GET of a URL into a file (PresetLists uses it
+ * (asset firmware.bin of the checked tag -> Update), and a GET of a URL into a file (PresetLists uses it
  * for index.json and the list file; it verifies the file itself).
  * The caller owns the Status record of its job and reads it; texts for errors live in the web layer (i18n).
  */
@@ -30,6 +30,8 @@ enum Err : uint8_t {
   E_BAD_FILE,  // list file: bad header, length or crc
   E_FS,        // could not write the file
   E_MEM,       // not enough PSRAM to load the list
+  E_NOT_P5,    // the image has a different project name: not P5 Portal firmware
+  E_NO_TAG,    // install: no checked release tag is known
 };
 
 constexpr size_t MIN_HEAP = 60 * 1024;   // TLS needs ~45-55 KB of internal RAM in one piece
@@ -44,11 +46,23 @@ struct Status {
   char    detail[48] = "";
 };
 
-// Starts a job. Returns E_NONE (started) or the reason. On E_BUSY nothing changes; on the other errors
+// Starts a job. Returns E_NONE (started) or the reason. On E_BUSY and E_NO_TAG nothing changes; on the other errors
 // *out holds the failure. The task writes *out until busy() is false: out must stay valid.
 // The text fields are final once state != RUNNING. An install keeps out->latest.
 // JOB_GET: url -> path (a partial file is deleted); maxLen = size limit in bytes (E_SPACE).
 Err  start(Job job, Status *out, const char *url = "", const char *path = "", size_t maxLen = 0);
 bool busy();
+
+// Firmware marker: each P5 Portal image contains this string. An upload without it is refused.
+// The first character occurs only once in the marker, so a simple byte matcher finds it.
+extern "C" const char P5_FW_MAGIC[];
+
+// Firmware writers call markReset() before the first chunk and markFeed() for each written chunk.
+void markReset();
+void markFeed(const uint8_t *b, size_t n);
+
+// Call after Update.end(true). Returns true when the written image contains the marker.
+// When it does not, makes the running partition the boot partition again and returns false.
+bool imageIsOurs();
 
 }  // namespace NetFetch

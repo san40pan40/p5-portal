@@ -48,6 +48,14 @@ The release workflow copies the section of a version into the notes of its GitHu
 - When you add or delete a rule and the board cannot save the list, the message now tells you that the change is not saved.
 - When you deleted a network while the board changed to a different network, the board could connect to the wrong network.
 
+### Security
+- The panel accepts only requests to an IP address. A request with a different host name gets "403 Forbidden". This stops DNS rebinding attacks.
+- The panel pages and API answers tell the browser not to show them in a frame of a different site.
+- After 5 wrong passwords from one address, the panel refuses the login from that address for 30 s.
+- The online update installs the release that the check found. Before, it installed the release that was the latest at the time of the download.
+- After a firmware upload or an online update, the board checks that the file is P5 Portal firmware. If it is not, the board keeps the current firmware and shows an error.
+  - The check looks for a marker that is in this version and all later versions. Thus you cannot install an older version from the panel. To install an older version, use USB.
+
 ## [0.2.0] - 2026-11-27
 
 ### Important

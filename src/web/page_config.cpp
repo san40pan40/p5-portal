@@ -199,7 +199,9 @@ static bool fwBlock(String &b) {
 
 static void fwStart(NetFetch::Job job) {
   // Other refusals (low RAM...) are kept in the status and shown in the System card
-  if (NetFetch::start(job, &s_fw) == NetFetch::E_BUSY) return sendError(T(FW_E_BUSY), "/config");
+  const NetFetch::Err e = NetFetch::start(job, &s_fw);
+  if (e == NetFetch::E_BUSY)   return sendError(T(FW_E_BUSY), "/config");
+  if (e == NetFetch::E_NO_TAG) return sendError(T(FW_E_NO_TAG), "/config");
   redirect("/config#sys");
 }
 static void handleFwCheck()   { fwStart(NetFetch::JOB_FW_CHECK); }
@@ -384,12 +386,16 @@ struct OtaUpload : Upload {
     LOGI("ota", "start: %s", server.upload().filename.c_str());
     Board::setActivity(Board::UPDATE);
     led = true;
-    if (Update.begin(UPDATE_SIZE_UNKNOWN)) return true;
+    if (Update.begin(UPDATE_SIZE_UNKNOWN)) {
+      NetFetch::markReset();                      // only after begin(): a refused upload must not reset a running one
+      return true;
+    }
     err = Update.errorString();
     ledOff();
     return false;
   }
   void data(const uint8_t *buf, size_t len) override {
+    NetFetch::markFeed(buf, len);
     if (!err.length() && Update.write((uint8_t *)buf, len) != len) err = Update.errorString();
   }
   void end(bool aborted) override {
@@ -397,6 +403,7 @@ struct OtaUpload : Upload {
     else if (aborted) { Update.abort(); err = T(OTA_ABORTED); }   // no done() follows an abort
     // end(true): verify the image and mark the new partition as the boot partition
     else if (!Update.end(true)) err = Update.errorString();
+    else if (!NetFetch::imageIsOurs()) err = T(FW_E_NOT_P5);   // the boot partition stays the running one
     else LOGI("ota", "written %u bytes", (unsigned)server.upload().totalSize);
     if (aborted) ledOff();
   }

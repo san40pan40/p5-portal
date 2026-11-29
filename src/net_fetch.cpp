@@ -14,7 +14,7 @@
 namespace NetFetch {
 
 static const char    *URL_LATEST = "https://github.com/san40pan40/p5-portal/releases/latest";
-static const char    *URL_FW     = "https://github.com/san40pan40/p5-portal/releases/latest/download/firmware.bin";
+static const char     URL_FW[]   = "https://github.com/san40pan40/p5-portal/releases/download/%s/firmware.bin";
 static const uint32_t TIMEOUT_MS = 10000;
 static const uint32_t STACK      = 10240;      // TLS handshake is stack-hungry; ~2 KB margin over 8 KB
 
@@ -87,13 +87,40 @@ static Err pump(HTTPClient &h, int len, bool (*sink)(const uint8_t *, size_t), i
   return e;
 }
 
-static bool fwSink(const uint8_t *b, size_t n) { return Update.write((uint8_t *)b, n) == n; }
+// Fixed for all P5 Portal versions. "used" and the boot log keep it in the image.
+extern "C" const char P5_FW_MAGIC[] __attribute__((used)) = "#P5PORTAL-FW-MAGIC-v1:78e6b512b9af4ddf";
+static size_t s_mark;                            // matched marker bytes; == strlen = found
+
+void markReset() { s_mark = 0; }
+
+// The first marker character is unique in the marker: on a mismatch, a new match can start only there
+void markFeed(const uint8_t *b, size_t n) {
+  const size_t len = sizeof(P5_FW_MAGIC) - 1;
+  for (size_t i = 0; i < n && s_mark < len; i++) {
+    if (b[i] == (uint8_t)P5_FW_MAGIC[s_mark]) s_mark++;
+    else s_mark = b[i] == (uint8_t)P5_FW_MAGIC[0];
+  }
+}
+
+static bool fwSink(const uint8_t *b, size_t n) {
+  markFeed(b, n);
+  return Update.write((uint8_t *)b, n) == n;
+}
+
+bool imageIsOurs() {
+  if (s_mark == sizeof(P5_FW_MAGIC) - 1) return true;
+  LOGW("ota", "no P5 Portal marker in the image: refused");
+  esp_ota_set_boot_partition(esp_ota_get_running_partition());
+  return false;
+}
 
 // Download the release asset (GitHub redirects to its asset CDN) straight into the OTA partition.
 // Update.end(true) verifies the image; on any failure the running firmware stays the boot one.
 static void runInstall(NetworkClient &c, HTTPClient &h) {
+  char url[sizeof(URL_FW) + 112];
+  snprintf(url, sizeof(url), URL_FW, s->latest);   // the tag that the check found
   h.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
-  if (!h.begin(c, URL_FW)) return finish(FAILED, E_CONNECT);
+  if (!h.begin(c, url)) return finish(FAILED, E_CONNECT);
   int code = h.GET();
   if (code != 200) return httpFail(code);
   const int len = h.getSize();
@@ -107,9 +134,14 @@ static void runInstall(NetworkClient &c, HTTPClient &h) {
     Board::setActivity(Board::IDLE);
     return finish(FAILED, E_FLASH, 0, Update.errorString());
   }
+  markReset();                                   // only after begin(): Update now belongs to this job
   int got;
   Err e = pump(h, len, fwSink, got);
   if (e == E_NONE && !Update.end(true)) e = E_FLASH;
+  if (e == E_NONE && !imageIsOurs()) {
+    Board::setActivity(Board::IDLE);
+    return finish(FAILED, E_NOT_P5);
+  }
   if (e != E_NONE) {
     String err = Update.errorString();           // read before abort() resets it
     Update.abort();
@@ -185,6 +217,7 @@ Err start(Job job, Status *out, const char *url, const char *path, size_t maxLen
   const size_t blk = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   Status n;                                       // fresh status; an install keeps the tag it installs
   if (job == JOB_FW_INSTALL) strlcpy(n.latest, out->latest, sizeof(n.latest));
+  if (job == JOB_FW_INSTALL && !n.latest[0]) { s_busy = false; return E_NO_TAG; }   // out is unchanged
   n.job = job;
   s = out;
   *s = n;

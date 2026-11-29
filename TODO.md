@@ -21,6 +21,8 @@ Flash budget: the app partition is 1.5 MB. The firmware now uses 88.9 %. Stop an
   DNS log without `String`, Guard hook on AP start, `dev.py size`.
 - [x] Batch 1, UI consistency: settings redesign (networks list, scan, Change password), one switch pattern.
   UI rules in CLAUDE.md, audit fixes on all pages, readable charts.
+- [x] Batch 3, panel and update security: Host must be an IP address, frame and type headers, login lockout per IP.
+  The online installation uses the checked tag. The board installs only an image with the P5 marker.
 - [x] Batch 2, logging: `log.*` ring in PSRAM with a crash tail in RTC RAM, `/log` page, restart reason, panic PC and backtrace, `dev.py log` (`-f`, `--decode`).
 - [x] Panel login switch (default off, admin / admin). A password reset turns it off.
 - [x] Simplify pass B: shared page helpers, one upload handler interface, one line splitter, LED activity priority, integer version compare.
@@ -29,15 +31,6 @@ Flash budget: the app partition is 1.5 MB. The firmware now uses 88.9 %. Stop an
 Work in batches. One batch = one coder run (or a few, in order), one review, one commit.
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
-
-### Batch 3. Panel and update security
-Files: `web/web.cpp`, `web/page_config.cpp`, `net_fetch.cpp`.
-- [ ] Refuse a request when the Host header is not an IP address (stops DNS rebinding). Allow `p5.local` if mDNS comes later.
-- [ ] Headers: `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'; form-action 'self'; base-uri 'none'`, `X-Content-Type-Options: nosniff`.
-- [ ] Login limit: after 5 wrong passwords from one IP, answer 429 for 30 s (table of 4 IPs, no `delay()`).
-- [ ] Online installation downloads the checked tag (`releases/download/<tag>/firmware.bin`), not `latest`.
-- [ ] After a firmware upload, check the project name in `esp_app_desc` of the new image.
-- Cost: under 1 KB flash.
 
 ### Batch 4. System robustness
 Files: `main.cpp`, `app_network.cpp`, `metrics.*`, `net_fetch.*`, `web/page_status.cpp`.

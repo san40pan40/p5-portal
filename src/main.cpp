@@ -21,6 +21,7 @@
 #include "app_board.h"
 #include "anti_bypass.h"
 #include "metrics.h"
+#include "net_fetch.h"
 #include "preset_lists.h"
 #include "web/web.h"
 
@@ -33,6 +34,7 @@ void setup() {
   Log::begin();                             // first: the boot line and the previous run tail
   Board::begin();
   Config::load();
+  LOGI("sys", "firmware marker %s", NetFetch::P5_FW_MAGIC);
 
   // Filesystem for the rule lists. true = format on first boot
   if (!LittleFS.begin(true)) LOGE("sys", "LittleFS mount failed");
