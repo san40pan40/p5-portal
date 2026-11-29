@@ -1,6 +1,7 @@
 #include "app_network.h"
 #include "log.h"
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include "app.h"
 #include "app_config.h"
 
@@ -320,6 +321,60 @@ void reselect(bool force) {
   }
 }
 
+// ---------------------------------------------------------------- transmit power
+// Power levels in 0.25 dBm steps. Level 0 is the maximum the driver uses after the start.
+static constexpr uint32_t TXP_MS = 30000;
+static int8_t  s_txq[3]  = {WIFI_POWER_20dBm, WIFI_POWER_17dBm, WIFI_POWER_15dBm};
+static uint8_t s_txLevel = 0;            // Auto: index in s_txq
+
+static uint8_t txLevel() {
+  if (settings.txPower == Config::TXP_LOW) return 2;
+  return settings.txPower == Config::TXP_AUTO ? s_txLevel : 0;
+}
+
+// Set the power if the driver has another value (a restart of the interface can reset it)
+static void setTx() {
+  const int8_t q = s_txq[txLevel()];
+  if (WiFi.getTxPower() != q) WiFi.setTxPower((wifi_power_t)q);
+}
+
+int8_t txPowerQ() { return WiFi.getTxPower(); }
+
+void applyTxPower() {
+  s_txLevel = 0;
+  setTx();
+  LOGI("net", "tx power mode %u, %d.%02d dBm", settings.txPower, txPowerQ() / 4, txPowerQ() % 4 * 25);
+}
+
+// Auto: weakest AP client and the uplink signal. No clients: the uplink only. No uplink: the
+// clients only. Neither: maximum.
+static void txTick() {
+  static uint32_t last = 0;
+  if (millis() - last < TXP_MS) return;
+  last = millis();
+  if (settings.txPower == Config::TXP_AUTO) {
+    int cli = 0, up = s_staConnected ? WiFi.RSSI() : 0;
+    wifi_sta_list_t l;
+    if (esp_wifi_ap_get_sta_list(&l) == ESP_OK)
+      for (int i = 0; i < l.num; i++)
+        if (l.sta[i].rssi < 0 && (cli == 0 || l.sta[i].rssi < cli)) cli = l.sta[i].rssi;
+    uint8_t lv = s_txLevel;
+    if (!cli && !up) lv = 0;
+    else if ((cli && cli < -67) || (up && up < -70)) lv = 0;
+    else if ((!cli || cli > -55) && (!up || up > -60) && lv < 2) lv++;
+    if (lv != s_txLevel) {
+      const int8_t was = txPowerQ();
+      s_txLevel = lv;
+      setTx();
+      const int8_t now = txPowerQ();
+      LOGI("net", "tx power %d.%02d -> %d.%02d dBm (weakest client %d, uplink %d)", was / 4, was % 4 * 25,
+           now / 4, now % 4 * 25, cli, up);
+      return;
+    }
+  }
+  setTx();
+}
+
 void begin() {
   const Config::Settings &s = settings;
   const bool hasNet = s.netCount > 0;
@@ -345,6 +400,9 @@ void begin() {
   WiFi.softAPConfig(Config::AP_IP, Config::AP_IP, Config::AP_MASK, Config::DHCP_START, Config::AP_IP);
   // softAPSSID() is empty until the AP start event arrives: log the name we gave
   LOGI("net", "AP SSID=\"%s\"  IP=%s", apName, WiFi.softAPIP().toString().c_str());
+  const int8_t q0 = WiFi.getTxPower();
+  if (q0 > s_txq[1]) s_txq[0] = q0;              // keep the driver maximum as level 0
+  applyTxPower();
 
   // 2) Home router. We do not wait here: onWifiEvent reports the connection.
   //    One known network: connect at once. Several: scan first, then join the strongest.
@@ -357,6 +415,7 @@ void begin() {
 }
 
 void loop() {
+  txTick();
   // Feed the board/router addresses to the DNS filter so it never forwards to them (loop).
   // Done here rather than in the event handler, so `dns` is only touched from one task.
   if (s_addrsDirty) {

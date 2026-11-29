@@ -239,7 +239,19 @@ static void handleConfig() {
   b += card(T(CF_AP_CARD)) + "<form method=POST action='/save/ap'>" +
        field(I18n::CF_AP_SSID, "<input name=ap_ssid minlength=1 maxlength=32 required value='" + esc(s.apSsid) + "'>") +
        passChange(T(CF_PASS_SAVED), I18n::CF_AP_PASS, "ap_pass", WIFI_LEN) + "<p class=hint>" + T(CF_SAVE_HINT) +
-       "</p><div class=actions><button>" + T(CF_SAVE_BTN) + "</button></div></form></section>";
+       "</p><div class=actions><button>" + T(CF_SAVE_BTN) + "</button></div></form>";
+  // Transmit power: its own form, it applies at once without a restart
+  {
+    static const I18n::Str TXP_TEXT[] = {I18n::CF_TXP_NORMAL, I18n::CF_TXP_AUTO, I18n::CF_TXP_LOW};
+    b += "<form method=POST action='/save/txp'>";
+    String sel = "<select name=txp>";
+    for (uint8_t i = 0; i < 3; i++)
+      sel += String("<option value=") + i + (s.txPower == i ? " selected>" : ">") + I18n::t(TXP_TEXT[i]);
+    const int8_t q = Net::txPowerQ();
+    b += field(I18n::CF_TXP, sel + "</select>") + "<p class=hint>" + T(CF_TXP_HINT) + "</p><table>" +
+         row(T(CF_TXP_NOW), String(q / 4) + (q % 4 ? ".5" : "") + " dBm (" + I18n::t(TXP_TEXT[s.txPower]) + ")") +
+         "</table><div class=actions><button class=g>" + T(SAVE) + "</button></div></form></section>";
+  }
   flushPage(b);
   // Login and password first (the hint says: change them before the login is on), the switch below
   b += card(T(CF_WEB_CARD), " id=web") + "<form method=POST action='/save/web'>" +
@@ -354,6 +366,16 @@ static void handleSaveAp() {
   sendRestartPage(T(CF_SAVED), changed ? ssid : String());
 }
 
+// Transmit power: saved and applied at once, no restart
+static void handleSaveTxp() {
+  const long v = server.arg("txp").toInt();
+  if (v < Config::TXP_NORMAL || v > Config::TXP_LOW) return redirect("/config");
+  settings.txPower = v;
+  Config::saveTxPower();
+  Net::applyTxPower();
+  redirectMsg("/config", T(CF_SAVED));
+}
+
 // Login and password. An empty or missing password keeps the current one. A ':' cannot be in a Basic Auth login.
 static void handleSaveWeb() {
   Config::Settings &s = settings;
@@ -432,6 +454,7 @@ void registerConfigPage() {
   route("/net/del",  HTTP_POST, handleNetDel);
   route("/net/scan", HTTP_POST, handleNetScan);
   route("/save/ap",  HTTP_POST, handleSaveAp);
+  route("/save/txp", HTTP_POST, handleSaveTxp);
   route("/save/web", HTTP_POST, handleSaveWeb);
   route("/save/web/auth", HTTP_POST, handleWebAuth);
   routeUpload("/update", s_ota);

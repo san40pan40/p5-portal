@@ -12,6 +12,7 @@ The release workflow copies the section of a version into the notes of its GitHu
   - Private reverse zones (RFC 6303) and `home.arpa` get "does not exist" (NXDOMAIN).
   - `localhost` and names under it get 127.0.0.1 and ::1.
   - `_dns.resolver.arpa` gets an empty answer.
+- Setting "Transmit power" on the access point card: Normal, Auto (default) or Low (15 dBm). Auto lowers the power in steps while all clients and the uplink have a strong signal. The change applies without a restart.
 - The DNS filter blocks iCloud Private Relay (`mask.icloud.com`, `mask-h2.icloud.com`). The device then uses the board for DNS.
 
 - When the upstream DNS does not answer in 0.9 seconds, the board asks a second server (9.9.9.9, or 1.1.1.1 for a Quad9 upstream). After 3 misses in a row, the board asks the second server first for 60 seconds. Misses less than 1 second apart count as one miss. A private (LAN) upstream has no second server.

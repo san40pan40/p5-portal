@@ -26,6 +26,7 @@ Flash budget: the app partition is 1.5 MB. The firmware now uses 88.9 %. Stop an
 - [x] Batch 3, panel and update security: Host must be an IP address, frame and type headers, login lockout per IP.
   The online installation uses the checked tag. The board installs only an image with the P5 marker.
 - [x] Batch 2, logging: `log.*` ring in PSRAM with a crash tail in RTC RAM, `/log` page, restart reason, panic PC and backtrace, `dev.py log` (`-f`, `--decode`).
+- [x] Batch 7, Wi-Fi TX power: Normal / Auto / Low, applied without a restart, logged on change.
 - [x] Panel login switch (default off, admin / admin). A password reset turns it off.
 - [x] Simplify pass B: shared page helpers, one upload handler interface, one line splitter, LED activity priority, integer version compare.
 
@@ -37,13 +38,8 @@ Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 ### Release v0.3.0
 - [x] README, CHANGELOG. [ ] Tag **v0.3.0** (the user pushes it or gives the OK).
 
-### Batch 7. Wi-Fi TX power
-Files: `app_network.*`, `app_config.*`, AP card in `web/page_config.cpp`.
-- [ ] Setting on the access point card: Normal / Auto / Low. NVS key `txp`. Default: Auto (user decision).
-  - Normal: maximum power, as now. Low: 15 dBm (cooler, shorter range).
-  - Auto: each 30 s, compare the weakest AP client and the uplink signal. All clients above −55 dBm and the uplink above −60 dBm: one step lower (20 → 17 → 15 dBm, not below 15). A client below −67 dBm or the uplink below −70 dBm: back to maximum at once.
-  - One radio serves the AP and the uplink, so the power applies to both.
-- [ ] Then: README, CHANGELOG, ask the user, tag **v0.4.0**.
+### Release v0.4.0
+- [x] Batch 7, Wi-Fi TX power (Normal / Auto / Low). [ ] README, CHANGELOG, ask the user, tag **v0.4.0**.
 
 ### Batch 8. Devices and per-device access
 Files: new `devices.*`, new `web/page_devices.cpp`, `anti_bypass.*`, `dns_filter.*`, `web/page_dns.cpp`, `web/page_status.cpp`.

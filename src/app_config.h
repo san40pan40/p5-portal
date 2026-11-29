@@ -34,12 +34,16 @@ struct KnownNet {
 };
 constexpr uint8_t MAX_NETS = 5;
 
+// Wi-Fi transmit power (NVS "txp"). One radio serves the AP and the uplink, so it applies to both.
+enum TxPower : uint8_t { TXP_NORMAL = 0, TXP_AUTO = 1, TXP_LOW = 2 };
+
 struct Settings {
   String   apSsid, apPass;    // our access point
   KnownNet nets[MAX_NETS];    // uplink networks; netCount == 0 = do not connect
   uint8_t  netCount = 0;
   bool     webAuth = false;   // web panel asks for a login (HTTP Basic Auth)
   String   webUser, webPass;  // panel login and password (never empty)
+  uint8_t  txPower = TXP_AUTO; // TxPower
 };
 
 extern Settings settings;
@@ -50,6 +54,7 @@ void save();          // write everything (including DNS state) to NVS
 void resetPasswords();// AP name/password to defaults, panel login off and admin / admin
 bool presetListOn();   // the preset list "p5" is on (NVS "bl")
 void setPresetListOn(bool on);
+void saveTxPower();    // write only settings.txPower (applies without a restart)
 
 // ---- Validation (shared by NVS loading and the web form) ----
 bool sameNet(IPAddress a, IPAddress b, IPAddress mask);

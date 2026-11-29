@@ -60,4 +60,9 @@ bool     inScan(const char *ssid);       // the last scan saw this SSID
 // itself was edited (password / static IP) — reconnect to apply it.
 void     reselect(bool force = false);
 
+// Transmit power (settings.txPower). Auto: each 30 s, one step down (20 -> 17 -> 15 dBm) while all
+// AP clients and the uplink are strong; back to maximum at once when one of them is weak.
+void     applyTxPower();  // call after settings.txPower changed
+int8_t   txPowerQ();      // power in use, in 0.25 dBm steps (WiFi.getTxPower)
+
 }  // namespace Net
