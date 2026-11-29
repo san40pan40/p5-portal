@@ -11,7 +11,8 @@
  *   blocklist  — the user's blocklist (/blocklist.txt)
  *   bypassList — DoH/DoT servers for the Guard (/doh.txt), active only while the Guard is on
  * then the preset lists (preset_lists.h), checked after the user's blocklist.
- * Plus the Firefox canary (use-application-dns.net -> NXDOMAIN), which makes Firefox turn off its own DoH.
+ * Plus the canaries (Firefox DoH, iCloud Private Relay -> NXDOMAIN): the client then uses us.
+ * Local answers without the upstream: private reverse zones, home.arpa, localhost, _dns.resolver.arpa.
  */
 #include <Arduino.h>
 #include <WiFiUdp.h>
@@ -44,7 +45,7 @@ public:
   RuleList &bypassList() { return _bypass; }
 
   // ---- Settings ----
-  // The bypass list and canary only apply while the Guard is on (AntiBypass::enabled())
+  // The bypass list only applies while the Guard is on (AntiBypass::enabled())
   void setEnabled(bool e)    { _enabled = e; }
   bool enabled() const       { return _enabled; }
   bool listening() const     { return _listening; }
@@ -63,21 +64,30 @@ public:
   const DnsLogEntry &logAt(int i) const { return _log.at(i); }   // 0 = newest
 
 private:
+  static const int Q_MAX = 64;                    // longest question we keep for a SERVFAIL
   struct Pending {                                // a query waiting for the upstream answer
     bool      used = false;
     uint16_t  newId = 0, origId = 0;
     IPAddress ip, upstream;                       // client, and the server we forwarded to
     uint16_t  port = 0;
     uint32_t  ms = 0;
+    uint8_t   flags = 0;                          // header byte 2 of the query (opcode, RD)
+    bool      opt = false;                        // the query had an EDNS0 OPT record
+    uint8_t   qLen = 0;                           // question bytes in q; 0 = too long, no SERVFAIL
+    uint8_t   q[Q_MAX];                           // question: name + type + class (for SERVFAIL)
   };
   static const int MAX_PENDING = 64;              // queries come from the AP and the home network
 
   const char *forbiddenUpstream(IPAddress ip) const;   // reason or nullptr
   void handleQuery(int len, IPAddress ip, uint16_t port);
   void handleUpstreamReply(int len, IPAddress from);
-  void sendReply(int qEnd, uint16_t qtype, IPAddress ip, uint16_t port, uint8_t rcode);
+  // Address in an A/AAAA answer with rcode 0: none (NODATA), 0.0.0.0 / :: (block), 127.0.0.1 / ::1
+  enum Addr : uint8_t { ADDR_NONE, ADDR_SINK, ADDR_LOOP };
+  // zone: offset of the SOA owner in the question name, -1 = root
+  void sendReply(int qEnd, uint16_t qtype, IPAddress ip, uint16_t port, uint8_t rcode, bool opt,
+                 int zone = -1, Addr addr = ADDR_NONE);
   void sendHeaderOnly(IPAddress ip, uint16_t port, uint8_t rcode);
-  void forward(int len, int qEnd, uint16_t qtype, IPAddress ip, uint16_t port);
+  void forward(int len, int qEnd, uint16_t qtype, IPAddress ip, uint16_t port, bool opt);
   Pending *findPending(uint16_t id);
   void addLog(const char *domain, const char *rule, RuleSource src, IPAddress ip, uint8_t list);
 

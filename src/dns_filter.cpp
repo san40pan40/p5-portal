@@ -1,6 +1,6 @@
 #include "dns_filter.h"
-#include "anti_bypass.h"      // AntiBypass::enabled() — whether the DoH list and the canary apply
-#include "dns_wire.h"         // DnsWire::parseName()
+#include "anti_bypass.h"      // AntiBypass::enabled() — whether the DoH list applies
+#include "dns_wire.h"         // DnsWire:: name parser, local zones, canaries, OPT check
 #include "i18n.h"             // UI texts: why the filter rejects an upstream
 #include "metrics.h"          // charts history + top tables
 #include "preset_lists.h"     // big downloaded blocklists, checked after the user's list
@@ -25,6 +25,7 @@ static const char *const DEFAULT_BYPASS[] = {
 static const uint16_t UPSTREAM_LOCAL_PORT = 53530;
 static const uint32_t UPSTREAM_TIMEOUT_MS = 3000;
 static const uint8_t  RRTYPE_OPT = 41;          // EDNS0 OPT record (lwIP has no constant for it)
+static const uint32_t LOCAL_TTL = 60;           // TTL of our own records and SOA MINIMUM (negative cache time)
 // Largest UDP answer we ask the upstream for. 1232 is the "DNS Flag Day 2020" value:
 // such a packet always fits into a single Wi-Fi frame.
 static const uint16_t MAX_EDNS_UDP = 1232;
@@ -34,6 +35,7 @@ static const uint8_t RC_OK = 0, RC_FORMERR = 1, RC_SERVFAIL = 2, RC_NXDOMAIN = 3
 // DNS is big-endian: most significant byte first
 static inline uint16_t rd16(const uint8_t *p) { return (p[0] << 8) | p[1]; }
 static inline void     wr16(uint8_t *p, uint16_t v) { p[0] = v >> 8; p[1] = v & 0xFF; }
+static inline void     wr32(uint8_t *p, uint32_t v) { wr16(p, v >> 16); wr16(p + 2, v & 0xFFFF); }
 
 // Built on first use (safe regardless of global initialisation order)
 const std::string &DnsFilter::firefoxCanary() {
@@ -113,6 +115,12 @@ void DnsFilter::loop() {
     if (p.used && now - p.ms > UPSTREAM_TIMEOUT_MS) {
       p.used = false;
       statFailed++;
+      if (!p.qLen) continue;                     // the question did not fit: stay silent
+      // Rebuild the query in _buf and answer SERVFAIL, so the client does not wait for its own timeout
+      wr16(_buf, p.origId);
+      _buf[2] = p.flags;
+      memcpy(_buf + SIZEOF_DNS_HDR, p.q, p.qLen);
+      sendReply(SIZEOF_DNS_HDR + p.qLen, 0, p.ip, p.port, RC_SERVFAIL, p.opt);
     }
   }
 }
@@ -130,8 +138,17 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   if (!DnsWire::parseName(_buf, len, off, name, n) || off + 4 > len) return sendHeaderOnly(ip, port, RC_FORMERR);
   uint16_t qtype = rd16(_buf + off);
   int qEnd = off + 4;                            // end of the question section
+  bool opt = DnsWire::hasOpt(_buf, len, qEnd);
 
   statTotal++;
+  // Local names get a local answer, with the filter on or off: they must not go to the Internet
+  size_t zone;
+  if (DnsWire::Local loc = DnsWire::localZone(name, n, zone)) {
+    addLog(name, nullptr, RuleSource::None, ip, 0);
+    Metrics::dnsQuery((uint32_t)ip, nullptr);
+    return sendReply(qEnd, qtype, ip, port, loc == DnsWire::LOCAL_NXDOMAIN ? RC_NXDOMAIN : RC_OK, opt,
+                     (int)zone, loc == DnsWire::LOCAL_LOOPBACK ? ADDR_LOOP : ADDR_NONE);
+  }
   const std::string *rule = nullptr;
   const char *ruleTxt = nullptr;                 // for the log: rule text, or the matching suffix of a preset
   int list = -1;
@@ -139,13 +156,11 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   RuleSource src = RuleSource::None;
   uint8_t rcode = RC_OK;
   if (_enabled) {
-    bool guard = AntiBypass::enabled();
-    const std::string &canary = firefoxCanary();
-    if (guard && n == canary.size() && memcmp(name, canary.data(), n) == 0) {
-      rule = &canary;                            // Firefox canary -> "does not exist"
+    if (DnsWire::isCanary(name, n)) {
+      ruleTxt = name;                            // canary -> "does not exist": the client uses us
       src = RuleSource::Canary;
       rcode = RC_NXDOMAIN;
-    } else if (guard && (rule = _bypass.match(name, n))) {
+    } else if (AntiBypass::enabled() && (rule = _bypass.match(name, n))) {
       src = RuleSource::Bypass;                  // DoH/DoT server
     } else if ((rule = _block.match(name, n))) {
       src = RuleSource::Blocklist;               // user blocklist
@@ -160,38 +175,71 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
 
   if (ruleTxt) {
     statBlocked++;
-    sendReply(qEnd, qtype, ip, port, rcode);
+    sendReply(qEnd, qtype, ip, port, rcode, opt, -1, ADDR_SINK);
   } else {
-    forward(len, qEnd, qtype, ip, port);
+    forward(len, qEnd, qtype, ip, port, opt);
   }
 }
 
 // Build an answer from the query in _buf: copy ID and question, set rcode.
-// rcode=0 for A/AAAA adds a 0.0.0.0 / :: answer ("sinkhole"); otherwise no records.
-void DnsFilter::sendReply(int qEnd, uint16_t qtype, IPAddress ip, uint16_t port, uint8_t rcode) {
-  bool isA = rcode == RC_OK && qtype == DNS_RRTYPE_A;
-  bool isAAAA = rcode == RC_OK && qtype == DNS_RRTYPE_AAAA;
-  uint8_t r[320];
+// rcode=0: A/AAAA get an address record (see Addr), ANY gets HINFO (RFC 8482), other types no record.
+// A negative answer (NXDOMAIN or no record) gets an SOA (RFC 2308), owner = zone in the name or root.
+// The answer echoes the EDNS0 OPT record if the query had one.
+void DnsFilter::sendReply(int qEnd, uint16_t qtype, IPAddress ip, uint16_t port, uint8_t rcode, bool opt,
+                          int zone, Addr addr) {
+  uint8_t r[336];                                // question (max 280) + SOA (34) + OPT (11)
   if (qEnd > 280) return;
   memcpy(r, _buf, qEnd);                         // ID + question as-is
   r[2] = DNS_FLAG1_RESPONSE | (_buf[2] & 0x79);  // response, same opcode and RD
   r[3] = 0x80 | rcode;                           // RA=1 + response code
-  wr16(r + 4, 1);                                // 1 question
-  wr16(r + 6, (isA || isAAAA) ? 1 : 0);          // 1 answer or none
-  wr16(r + 8, 0);                                // no authority
-  wr16(r + 10, 0);                               // no additional
 
-  int p = qEnd;
-  if (isA || isAAAA) {
-    r[p++] = 0xC0; r[p++] = SIZEOF_DNS_HDR;      // name = pointer to the question
-    wr16(r + p, qtype);          p += 2;
-    wr16(r + p, DNS_RRCLASS_IN); p += 2;
-    r[p++] = 0; r[p++] = 0; r[p++] = 0; r[p++] = 60;   // TTL 60 s
-    int rdlen = isA ? 4 : 16;
-    wr16(r + p, rdlen);          p += 2;
-    memset(r + p, 0, rdlen);                     // 0.0.0.0 or ::
-    p += rdlen;
+  int rdlen = 0;
+  if (rcode == RC_OK) {
+    if (qtype == DNS_RRTYPE_ANY) rdlen = 9;
+    else if (addr != ADDR_NONE && qtype == DNS_RRTYPE_A) rdlen = 4;
+    else if (addr != ADDR_NONE && qtype == DNS_RRTYPE_AAAA) rdlen = 16;
   }
+  int p = qEnd;
+  bool soa = !rdlen && (rcode == RC_OK || rcode == RC_NXDOMAIN);
+  if (rdlen) {
+    r[p++] = 0xC0; r[p++] = SIZEOF_DNS_HDR;      // name = pointer to the question
+    wr16(r + p, rdlen == 9 ? DNS_RRTYPE_HINFO : qtype); p += 2;
+    wr16(r + p, DNS_RRCLASS_IN);                 p += 2;
+    wr32(r + p, LOCAL_TTL);                      p += 4;
+    wr16(r + p, rdlen);                          p += 2;
+    memset(r + p, 0, rdlen);                     // 0.0.0.0 or ::
+    if (rdlen == 9) {
+      memcpy(r + p, "\7RFC8482", 8);            // HINFO: CPU "RFC8482", OS ""
+    } else if (addr == ADDR_LOOP) {
+      if (rdlen == 4) r[p] = 127;                // 127.0.0.1 or ::1
+      r[p + rdlen - 1] = 1;
+    }
+    p += rdlen;
+  } else if (soa) {
+    if (zone < 0) r[p++] = 0;                    // root
+    else { wr16(r + p, 0xC000 | (SIZEOF_DNS_HDR + zone)); p += 2; }
+    wr16(r + p, DNS_RRTYPE_SOA);                 p += 2;
+    wr16(r + p, DNS_RRCLASS_IN);                 p += 2;
+    wr32(r + p, LOCAL_TTL);                      p += 4;
+    wr16(r + p, 22);                             p += 2;
+    r[p++] = 0; r[p++] = 0;                      // MNAME and RNAME: root
+    wr32(r + p, 1);                              p += 4;   // serial
+    wr32(r + p, 3600);                           p += 4;   // refresh
+    wr32(r + p, 600);                            p += 4;   // retry
+    wr32(r + p, 86400);                          p += 4;   // expire
+    wr32(r + p, LOCAL_TTL);                      p += 4;   // minimum = negative cache time
+  }
+  if (opt) {                                     // OPT: root name, type 41, UDP size, no flags, no data
+    r[p++] = 0;
+    wr16(r + p, RRTYPE_OPT);                     p += 2;
+    wr16(r + p, MAX_EDNS_UDP);                   p += 2;
+    wr32(r + p, 0);                              p += 4;
+    wr16(r + p, 0);                              p += 2;
+  }
+  wr16(r + 4, 1);                                // 1 question
+  wr16(r + 6, rdlen ? 1 : 0);                    // answer
+  wr16(r + 8, soa ? 1 : 0);                      // authority
+  wr16(r + 10, opt ? 1 : 0);                     // additional
   _srv.beginPacket(ip, port);
   _srv.write(r, p);
   _srv.endPacket();
@@ -216,7 +264,7 @@ DnsFilter::Pending *DnsFilter::findPending(uint16_t id) {
 }
 
 // Forward to the upstream. The ID is replaced with ours so queries from different clients never mix.
-void DnsFilter::forward(int len, int qEnd, uint16_t qtype, IPAddress ip, uint16_t port) {
+void DnsFilter::forward(int len, int qEnd, uint16_t qtype, IPAddress ip, uint16_t port, bool opt) {
   // A free slot; if all are busy, evict the oldest (by age now-ms, which stays correct
   // across millis() overflow) and count it as a failure
   uint32_t now = millis();
@@ -241,14 +289,17 @@ void DnsFilter::forward(int len, int qEnd, uint16_t qtype, IPAddress ip, uint16_
   p.port     = port;
   p.ms       = now;
   p.upstream = _upstream;
+  p.flags    = _buf[2];
+  p.opt      = opt;
+  const int qn = qEnd - SIZEOF_DNS_HDR;          // name + type + class
+  p.qLen     = qn <= Q_MAX ? qn : 0;
+  if (p.qLen) memcpy(p.q, _buf + SIZEOF_DNS_HDR, qn);
 
   // EDNS0: if the client allows large answers, clamp to 1232 bytes — larger packets would not
   // pass through us intact. The OPT record follows the question (exactly one, checked in
   // handleQuery): name 0x00, type 41, "class" = max UDP size.
   static_assert(MAX_EDNS_UDP <= sizeof(_buf), "the buffer must hold the largest answer");
-  if (rd16(_buf + 10) && !rd16(_buf + 6) && !rd16(_buf + 8) && qEnd + 11 <= len &&
-      _buf[qEnd] == 0 && rd16(_buf + qEnd + 1) == RRTYPE_OPT &&
-      rd16(_buf + qEnd + 3) > MAX_EDNS_UDP) {
+  if (opt && rd16(_buf + qEnd + 3) > MAX_EDNS_UDP) {
     wr16(_buf + qEnd + 3, MAX_EDNS_UDP);
   }
 
@@ -263,7 +314,7 @@ void DnsFilter::forward(int len, int qEnd, uint16_t qtype, IPAddress ip, uint16_
   p.used = false;
   wr16(_buf, p.origId);
   statFailed++;
-  sendReply(qEnd, qtype, ip, port, RC_SERVFAIL);
+  sendReply(qEnd, qtype, ip, port, RC_SERVFAIL, opt);
 }
 
 // Upstream answer: find whose query it is (and that the same server we asked replied),

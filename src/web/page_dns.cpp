@@ -163,7 +163,7 @@ static void handleDns() {
       case RuleSource::None:      p += postBtn("/dns/add", T(DNS_BLOCK_BTN), "gh s", "domains", e.domain); break;
       case RuleSource::Blocklist: p += postBtn("/dns/del", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
       case RuleSource::Bypass:    p += postBtn("/bypass/del?back=/dns", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
-      case RuleSource::Canary:    p += tag("Firefox DoH"); break;   // switched off together with the Guard
+      case RuleSource::Canary:    p += tag(T(DNS_CANARY_TAG)); break;   // a fixed name, no button
       case RuleSource::Preset:                    // no per-domain allowlist for presets yet
         p += String("<span class=tag title='") + T(BL_NO_ALLOW) + "'>" + PresetLists::ID + "</span>";
         break;

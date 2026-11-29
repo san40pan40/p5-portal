@@ -7,6 +7,19 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 ## [Unreleased]
 
+### Added
+- The board answers local names itself and does not send them to the upstream:
+  - Private reverse zones (RFC 6303) and `home.arpa` get "does not exist" (NXDOMAIN).
+  - `localhost` and names under it get 127.0.0.1 and ::1.
+  - `_dns.resolver.arpa` gets an empty answer.
+- The DNS filter blocks iCloud Private Relay (`mask.icloud.com`, `mask-h2.icloud.com`). The device then uses the board for DNS.
+
+### Changed
+- The Firefox canary (`use-application-dns.net`) applies when the DNS filter is on. Before, it applied only with the Guard.
+- When the upstream does not answer in 3 seconds, the client gets SERVFAIL. Before, the client got no answer.
+- Negative answers from the board contain an SOA record, so clients keep them in the cache for 60 seconds.
+- Answers from the board repeat the EDNS0 record of the query. An ANY query for a blocked or local name gets a short answer (RFC 8482).
+
 ## [0.3.0] - 2026-11-29
 
 ### Important
