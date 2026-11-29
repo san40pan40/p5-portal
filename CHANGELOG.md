@@ -14,7 +14,8 @@ The release workflow copies the section of a version into the notes of its GitHu
   - `_dns.resolver.arpa` gets an empty answer.
 - The DNS filter blocks iCloud Private Relay (`mask.icloud.com`, `mask-h2.icloud.com`). The device then uses the board for DNS.
 
-- When the upstream DNS does not answer in 0.9 seconds, the board asks a second server (9.9.9.9, or 1.1.1.1 for a Quad9 upstream). After 3 misses in a row, the board asks the second server first for 60 seconds. A private (LAN) upstream has no second server.
+- When the upstream DNS does not answer in 0.9 seconds, the board asks a second server (9.9.9.9, or 1.1.1.1 for a Quad9 upstream). After 3 misses in a row, the board asks the second server first for 60 seconds. Misses less than 1 second apart count as one miss. A private (LAN) upstream has no second server.
+- The board keeps DNS answers in a cache of 128 entries and sends a repeated query back at once. The cache keeps an answer for its TTL. When both servers fail, the board sends an expired answer from the cache. The DNS page shows the cache size and the hit rate.
 
 ### Changed
 - DNS runs in its own task. A slow page, an export or a list reload no longer delays DNS answers.

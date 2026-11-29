@@ -42,6 +42,13 @@ static String fallbackHint() {
   return String(T(DNS_UP_FALLBACK)) + sec.toString() + (dns.primaryDown() ? T(DNS_UP_FB_DOWN) : T(DNS_UP_FB_HINT));
 }
 
+// Read-only text: answer cache size and hit rate
+static String cacheHint() {
+  const uint32_t hit = dns.statCacheHit, all = hit + dns.statCacheMiss;
+  return String(T(DNS_CACHE)) + dns.cacheEntries() + T(DNS_CACHE_ENTRIES) + (all ? (uint32_t)((uint64_t)hit * 100 / all) : 0) +
+         T(DNS_CACHE_HITS);
+}
+
 static void handleDns() {
   beginPage(T(MENU_FILTER), "/dns");
   String p;
@@ -107,7 +114,7 @@ static void handleDns() {
   p += "<div class=grid>" + card("") +
        toggleRow(T(MENU_FILTER), dns.enabled(), "/dns/toggle") + "<form method=POST action='/dns/upstream'><label class=f><span>" +
        T(DNS_UPSTREAM_LABEL) + "</span><span class=row><input name=up value='" + dns.upstream().toString() + "'><button>" +
-       T(SAVE) + "</button></span></label><p class=hint>" + fallbackHint() + "</p></form></section>";
+       T(SAVE) + "</button></span></label><p class=hint>" + fallbackHint() + "</p><p class=hint>" + cacheHint() + "</p></form></section>";
   flush(true);
 
   p += card(T(DNS_BLOCK_CARD)) + "<form method=POST action='/dns/add'><label class=f><span>" + T(DNS_DOMAINS) +

@@ -37,21 +37,6 @@ Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 ### Release v0.3.0
 - [x] README, CHANGELOG. [ ] Tag **v0.3.0** (the user pushes it or gives the OK).
 
-### Batch 6. DNS engine
-Files: `dns_filter.*`, `main.cpp`, `rule_list.*` (locks), `preset_lists.*` (swap lock).
-- [x] 6.1 Standard-conform answers: SERVFAIL on timeout, local zones, canaries with the filter, SOA and OPT, ANY.
-Plan for 6.2–6.5: runs A–F (architect, 2026-11-29). Decision: no fallback when the primary is a private LAN address.
-- [ ] 6.2 DNS task: raw lwIP sockets (`WiFiUDP` is not thread-safe). One `select()` on all sockets, timeout = next pending deadline. Stack about 6 KB, priority below tcpip.
-  - Locks: one mutex for rule matching, rule edits, `load()` and the preset list swap. Never hold it during a LittleFS write: build a copy, then swap the pointer. The log ring and the metrics get a `portMUX`. `RuleList::_key` becomes a buffer per call.
-- [ ] 6.3 Upstream security: random source ports (pool of 4 sockets, new ports each 60 s). Match the reply question (name hash + type) to the pending query.
-  - Per-client limit: only the AP and STA subnets. Token bucket 50 queries/s, burst 100. At most 16 pending queries per client.
-- [ ] 6.4 Upstream fallback: after 800–1000 ms, send the query one time to a second resolver of a different operator (for example 9.9.9.9). Accept the first valid reply. SERVFAIL after 2.5 s. After 3 timeouts in a row, mark the primary down for 60 s.
-- [ ] 6.5 Answer cache in PSRAM: 128 × 512 B. Key = 48-bit name hash + type + DO/CD bits.
-  - On a hit: compare the stored question, put back the client ID and question bytes, lower the TTLs by the age.
-  - TTL limits: minimum 30 s, maximum 24 h, negative answers at most 300 s, SERVFAIL at most 5 s. Never cache TC or REFUSED. Clear the cache when the upstream changes.
-  - Serve-stale (RFC 8767): when all upstreams fail, answer from an expired entry with TTL 30 s.
-- Cost: about 5 KB flash, 70 KB PSRAM. Test: `dev.py check`, burst of 200 queries, "failed" counter, page load during a large export.
-
 ### Batch 7. Wi-Fi TX power
 Files: `app_network.*`, `app_config.*`, AP card in `web/page_config.cpp`.
 - [ ] Setting on the access point card: Normal / Auto / Low. NVS key `txp`. Default: Auto (user decision).
@@ -91,6 +76,7 @@ Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
 - [ ] Workflows: pin the actions by SHA, set `permissions` per job. Pin the pioarduino platform release in `platformio.ini` (not `stable`).
 
 ## Ideas / known gaps
+- Serve-stale is not tested on the board: it needs both upstreams down without a settings change (an upstream change clears the cache).
 - Rule list reload or a replace import: the DNS task sees an empty or partly filled list for a short time. Build the new set apart and swap it under the lock.
 - A client that sends a request body very slowly holds the web server (single thread). Add a time limit for one upload in `routeUpload`.
 - Log: IDF warnings need a core built with `CONFIG_LOG_MAXIMUM_LEVEL` = Warning (now Error). Run-time log level setting (`loglv`).

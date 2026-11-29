@@ -8,6 +8,7 @@
 #   uv run scripts/dns_probe.py slowexport [--ip ...] [--rate 20] [--path /dns/export] [--kbps 1]
 #   uv run scripts/dns_probe.py spray      [--ip ...] [--rounds 1] [--pps 3000]
 #   uv run scripts/dns_probe.py blackhole  [--ip ...] [--count 60] [--rate 10]
+#   uv run scripts/dns_probe.py ttl        [--ip ...] [--names example.com,github.com]
 # burst: send --count queries at --rate per second. Print answered, timeouts, p50 and p99.
 # --local asks only blocked names: then the upstream does not count.
 # --at-once sends all queries without a pause: the client rate limit must drop some ("limited").
@@ -16,6 +17,7 @@
 # blackhole: set the upstream to 192.0.2.1 (no answer), run a burst, then always restore the upstream.
 # The first answers take about 0.9 s (fallback); after 3 misses the fallback server goes first.
 # burst and spray print the change of the "limited" and "spoof" counters from /api/status.
+# ttl: ask each name twice. The second answer must come from the cache: under 5 ms, with a lower TTL.
 # slowexport: read an HTTP page very slowly and send queries at the same time.
 # It asks only blocked names: the board answers them itself, so the upstream speed does not count.
 # Every answer must come in less than --limit ms. A slow web client must not stop DNS.
@@ -74,6 +76,56 @@ def answer_ips(pkt):
         return ips
     except (IndexError, ValueError, struct.error):
         return []
+
+
+def answer_ttls(pkt):
+    """The TTLs of the answer records (no compression in the question)."""
+    try:
+        an = struct.unpack(">H", pkt[6:8])[0]
+        off = 12
+        while pkt[off]:
+            off += 1 + pkt[off]
+        off += 5
+        ttls = []
+        for _ in range(an):
+            off += 2 if pkt[off] & 0xC0 == 0xC0 else pkt.index(0, off) + 1 - off
+            _t, _c, ttl, rdlen = struct.unpack(">HHIH", pkt[off:off + 10])
+            ttls.append(ttl)
+            off += 10 + rdlen
+        return ttls
+    except (IndexError, ValueError, struct.error):
+        return []
+
+
+def ask(ip, name, timeout=3.0):
+    """One query. Returns (latency ms, answer TTLs) or (None, []) on timeout."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(timeout)
+    qid = random.randrange(65536)
+    try:
+        t0 = time.perf_counter()
+        s.sendto(build_query(qid, name), (ip, 53))
+        while True:
+            pkt = s.recv(2048)
+            if reply_id(pkt) == qid:
+                return (time.perf_counter() - t0) * 1000, answer_ttls(pkt)
+    except (socket.timeout, ConnectionResetError):
+        return None, []
+    finally:
+        s.close()
+
+
+def cmd_ttl(a):
+    ok = True
+    for name in a.names.split(","):
+        ms1, t1 = ask(a.ip, name)
+        time.sleep(1.1)                          # one second later: the cached TTL must be lower
+        ms2, t2 = ask(a.ip, name)
+        good = ms1 is not None and ms2 is not None and ms2 < 5 and t1 and t2 and min(t2) < min(t1)
+        ok &= bool(good)
+        f = lambda v: "-" if v is None else f"{v:.1f} ms"
+        print(f"TTL {name}: first {f(ms1)} ttl {t1}, second {f(ms2)} ttl {t2} -> {'OK' if good else 'FAIL'}")
+    return ok
 
 
 def counters(ip):
@@ -327,7 +379,7 @@ def cmd_blackhole(a):
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="DNS load probes for the board")
-    ap.add_argument("cmd", choices=["burst", "slowexport", "spray", "blackhole"])
+    ap.add_argument("cmd", choices=["burst", "slowexport", "spray", "blackhole", "ttl"])
     ap.add_argument("--ip", default=os.environ.get("P5_IP", "192.168.50.62"))
     ap.add_argument("--count", type=int, default=200, help="burst: queries")
     ap.add_argument("--rate", type=float, default=None, help="queries per second (burst 40, slowexport 20)")
@@ -338,6 +390,7 @@ def parse_args(argv=None):
     ap.add_argument("--path", default="/dns/export", help="slowexport: the page to read slowly")
     ap.add_argument("--kbps", type=float, default=1.0, help="slowexport: read speed in KB/s")
     ap.add_argument("--seconds", type=float, default=15.0, help="slowexport: duration")
+    ap.add_argument("--names", default="example.com,github.com", help="ttl: names, comma-separated")
     ap.add_argument("--limit", type=float, default=100.0, help="slowexport: longest answer time in ms")
     a = ap.parse_args(argv)
     if a.rate is None:
@@ -349,7 +402,8 @@ def parse_args(argv=None):
 
 def main(argv=None):
     a = parse_args(argv)
-    ok = {"burst": cmd_burst, "slowexport": cmd_slowexport, "spray": cmd_spray, "blackhole": cmd_blackhole}[a.cmd](a)
+    ok = {"burst": cmd_burst, "slowexport": cmd_slowexport, "spray": cmd_spray, "blackhole": cmd_blackhole,
+          "ttl": cmd_ttl}[a.cmd](a)
     return 0 if ok else 1
 
 

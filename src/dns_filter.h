@@ -49,7 +49,8 @@ public:
 
   // ---- Settings ----
   // The bypass list only applies while the Guard is on (AntiBypass::enabled())
-  void setEnabled(bool e)    { _enabled = e; }
+  // Filter off: the cache is cleared, so names blocked again later have no old answers
+  void setEnabled(bool e)    { if (!e && _enabled) _flushReq = true; _enabled = e; }
   bool enabled() const       { return _enabled.load(); }
   bool listening() const     { return _listening.load(); }
   // Board and router addresses in the home network: they can never be the upstream (loop).
@@ -62,7 +63,7 @@ public:
   // Fallback server for the upstream: 1.1.1.1 for Quad9, else 9.9.9.9; 0.0.0.0 for a private upstream
   static IPAddress secondaryFor(IPAddress primary);
   IPAddress secondary() const { return secondaryFor(upstream()); }
-  // The upstream missed 3 answers in a row: for 60 s queries go to the secondary first
+  // The upstream missed 3 answers (at most one per second): for 60 s queries go to the secondary first
   bool primaryDown() const { return _primDown.load(); }
 
   // ---- Statistics and log ----
@@ -73,11 +74,27 @@ public:
   uint32_t statLimited = 0;                      // client over its rate (dropped) or with 16 open queries (SERVFAIL)
   uint32_t statSpoof = 0;                        // upstream packets that match no open query (dropped)
   uint32_t statFallback = 0;                     // queries sent to the second server
+  uint32_t statCacheHit = 0, statCacheMiss = 0;  // answer cache lookups of forwarded names
+  uint32_t statStale = 0;                        // expired cache answers sent because both servers failed
+  uint32_t cacheEntries() const { return _cacheUsed; }
   int  logCount() const { return _log.count(); }
   bool logCopy(int i, DnsLogEntry &out) const;   // 0 = newest; false = no such entry
   uint32_t stackFree() const;                    // lowest free stack of the DNS task in bytes
 
 private:
+  // ---- Answer cache (PSRAM): 32 sets x 4 ways of 512 bytes, set = h48 & 31 ----
+  static const int CACHE_SETS = 32, CACHE_WAYS = 4, CACHE_SLOT = 512;
+  enum Kind : uint8_t { K_FREE, K_POS, K_NEG, K_FAIL };
+  enum CFlag : uint8_t { CF_OPT = 1, CF_DO = 2, CF_CD = 4, CF_NONE = 0x80 };   // CF_NONE: do not cache
+  struct CacheHdr {                               // 16 bytes at the start of each slot
+    uint32_t hlo;                                 // h48 bits 0-31
+    uint16_t hhi;                                 // h48 bits 32-47
+    uint16_t qtype;
+    uint32_t storedMs;                            // millis() of the store
+    uint32_t life : 17, flags : 3, kind : 2, len : 10;   // life in seconds; len = packet bytes
+  };
+  static const int CACHE_PKT = CACHE_SLOT - sizeof(CacheHdr);   // larger answers are not cached
+
   static const int RAW_MAX = 320;                 // bytes of a query kept in its raw slot (PSRAM)
   enum State : uint8_t { FREE, WAIT1, WAIT2 };    // WAIT1: only srv1 asked; WAIT2: both asked (or no srv2)
   struct Pending {                                // a query waiting for the upstream answer
@@ -93,6 +110,7 @@ private:
     uint16_t  qtype = 0, qclass = 0;
     int8_t    cli = -1;                           // index in _cli
     bool      opt = false;                        // the query had an EDNS0 OPT record
+    uint8_t   cf = CF_NONE;                       // cache key flags (CFlag)
     uint16_t  len = 0;                            // query bytes in the raw slot; 0 = too long to send again
     uint16_t  qEnd = 0;                           // end of the question: the slot always holds it (for SERVFAIL)
   };
@@ -104,6 +122,7 @@ private:
     uint64_t  h48;
     bool      opt;
     int8_t    cli;
+    uint8_t   cf;                                 // cache key flags (CFlag)
   };
   struct Client {                                 // rate limit of one client address
     uint32_t ip = 0;                              // 0 = free slot
@@ -129,6 +148,11 @@ private:
   bool sendUp(Pending &p, IPAddress srv, const uint8_t *b, int len);   // false = not sent
   void escalate(Pending &p);                      // asks srv2; SERVFAIL if that is not possible
   void fail(Pending &p);                          // SERVFAIL to the client, frees the slot
+  // expired entries only with stale (then K_POS only)
+  CacheHdr *cacheFind(uint64_t h48, uint16_t qtype, uint8_t cf, bool stale);
+  bool cacheAnswer(uint64_t h48, uint16_t qtype, uint8_t cf, int qEnd, IPAddress ip, uint16_t port, bool stale);
+  void cacheStore(const Pending &p, int len);
+  void cacheFlush();
   void primaryMiss(uint32_t now);
   void primaryAnswered();
   void sendTo(const uint8_t *b, int len, IPAddress ip, uint16_t port);
@@ -151,16 +175,19 @@ private:
   int       _fdDrain = -1;                        // the last rotated-out socket: gets late answers for 3 s
   uint32_t  _drainMs = 0, _rotMs = 0, _rotLogMs = 0, _spoofLogMs = 0;
   uint8_t   _rotNext = 0;
-  uint8_t   _missRun = 0;                         // WAIT1 timeouts of the primary in a row
+  uint8_t   _missRun = 0;                         // WAIT1 timeouts of the primary in a row (one per second)
+  uint32_t  _missMs = 0;                          // when the last miss counted
   uint32_t  _downMs = 0;                          // when the primary went down
   std::atomic<bool> _primDown{false};
+  uint8_t  *_cache = nullptr;                     // CACHE_SETS x CACHE_WAYS slots (PSRAM); nullptr = no cache
+  uint32_t  _cacheUsed = 0;                       // slots with an entry
   uint8_t  *_raw = nullptr;                       // MAX_PENDING raw slots of RAW_MAX bytes (PSRAM)
   Client    _cli[MAX_CLIENTS];
   TaskHandle_t _task = nullptr;
   IPAddress _apIp, _apMask, _staSelf, _staGw;
   std::atomic<uint32_t> _staNet{0}, _staMask{0};  // home subnet; written by loopTask, read by the DNS task
   std::atomic<uint32_t> _upstream{(uint32_t)defaultUpstream()};   // read by the DNS path, written by loopTask
-  std::atomic<bool>     _flushReq{false};        // the upstream changed: the DNS path resets its upstream state
+  std::atomic<bool>     _flushReq{false};        // upstream, home address or filter changed: reset upstream state, clear cache
   std::string _key;                              // lookup buffer of the DNS path (no malloc per query)
   std::atomic<bool> _enabled{true};
   std::atomic<bool> _listening{false};           // the port 53 socket is bound

@@ -38,12 +38,17 @@ static const uint8_t  PEND_MAX = 16;              // more open upstream queries 
 static const uint32_t WAIT1_MS = 900;            // no answer from the first server: ask the second one
 static const uint32_t GIVEUP_MS = 2500;          // no answer from both: the client gets SERVFAIL
 static const uint8_t  DOWN_MISSES = 3;           // first-server timeouts of the primary in a row: primary down
+static const uint32_t MISS_GAP_MS = 1000;        // misses closer than this count once (one outage, many queries)
 static const uint32_t DOWN_MS = 60000;           // primary down: the secondary is asked first for this time
 static const uint32_t LOCK_WAIT_MS = 500;       // longest wait for DnsLock; then the query gets SERVFAIL
 static const uint32_t TASK_STACK = 6144;        // bytes; builds with P5_PROFILE log the free part
 static const uint32_t BIND_RETRY_MS = 5000;     // retry a failed socket bind
 static const uint32_t IDLE_WAIT_MS = 1000;      // longest select() wait: the watchdog gets its reset
 static const uint8_t  RRTYPE_OPT = 41;          // EDNS0 OPT record (lwIP has no constant for it)
+static const uint32_t POS_MIN = 30, POS_MAX = 86400;   // cache life of a positive answer (s)
+static const uint32_t NEG_MIN = 30, NEG_MAX = 300;     // cache life of NXDOMAIN / NODATA (s)
+static const uint32_t FAIL_LIFE = 5;            // cache life of an upstream SERVFAIL (s)
+static const uint32_t STALE_TTL = 30;           // TTL cap of an expired answer sent after both servers failed
 static const uint32_t LOCAL_TTL = 60;           // TTL of our own records and SOA MINIMUM (negative cache time)
 // Largest UDP answer we ask the upstream for. 1232 is the "DNS Flag Day 2020" value:
 // such a packet always fits into a single Wi-Fi frame.
@@ -79,6 +84,12 @@ void DnsFilter::begin(IPAddress apIp, IPAddress apMask) {
     LOGE("dns", "no memory for the query slots");
     return;
   }
+  // The answer cache needs PSRAM: without it the filter works without a cache
+  static_assert(sizeof(CacheHdr) == 16, "slot header");
+  const size_t cacheBytes = CACHE_SETS * CACHE_WAYS * CACHE_SLOT;
+  _cache = (uint8_t *)heap_caps_malloc(cacheBytes, MALLOC_CAP_SPIRAM);
+  if (_cache) memset(_cache, 0, cacheBytes);
+  else LOGW("dns", "no PSRAM for the answer cache");
   if (xTaskCreatePinnedToCore(taskMain, "dns", TASK_STACK, this, 3, &_task, 1) != pdPASS)
     LOGE("dns", "task start failed");
 }
@@ -220,10 +231,11 @@ void DnsFilter::run() {
       if (!_rotMs) _rotMs = now | 1;
     }
     rotate(now);
-    // The upstream changed: forget its down state. The answer cache comes later.
+    // Upstream, home address or filter changed: forget the down state and the cached answers
     if (_flushReq.exchange(false)) {
       _missRun = 0;
       _primDown = false;
+      cacheFlush();
     }
 
     // Wait for a packet, the next pending deadline or IDLE_WAIT_MS
@@ -343,16 +355,21 @@ void DnsFilter::escalate(Pending &p) {
   else if (p.bad & 1) fail(p);
 }
 
-// SERVFAIL from the question in the raw slot, so the client does not wait for its own timeout
+// No answer from the servers: an expired cache answer if there is one (serve-stale),
+// else SERVFAIL from the question in the raw slot. The client does not wait for its own timeout.
 void DnsFilter::fail(Pending &p) {
   release(p);
   statFailed++;
   memcpy(_buf, raw(p), p.qEnd);
   wr16(_buf, p.origId);
+  if (cacheAnswer(p.h48, p.qtype, p.cf, p.qEnd, p.ip, p.port, true)) return;
   sendReply(p.qEnd, p.qtype, p.ip, p.port, RC_SERVFAIL, p.opt);
 }
 
+// Many queries in flight time out together in one outage: count at most one miss per MISS_GAP_MS
 void DnsFilter::primaryMiss(uint32_t now) {
+  if (_missMs && now - _missMs < MISS_GAP_MS) return;
+  _missMs = now | 1;
   if (++_missRun < DOWN_MISSES || _primDown) return;
   _primDown = true;
   _downMs = now;
@@ -402,6 +419,11 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   const uint16_t qclass = rd16(_buf + off + 2);
   int qEnd = off + 4;                            // end of the question section
   bool opt = DnsWire::hasOpt(_buf, len, qEnd);
+  // Cache key flags: EDNS present, DO, CD. Only class IN and well-formed queries use the cache.
+  bool eOpt, eDo;
+  uint8_t cf = CF_NONE;
+  if (qclass == DNS_RRCLASS_IN && DnsWire::ednsInfo(_buf, len, qEnd, eOpt, eDo))
+    cf = (eOpt ? CF_OPT : 0) | (eDo ? CF_DO : 0) | ((_buf[3] & 0x10) ? CF_CD : 0);
 
   statTotal++;
   // Local names get a local answer, with the filter on or off: they must not go to the Internet
@@ -453,7 +475,12 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
     statBlocked++;
     sendReply(qEnd, qtype, ip, port, rcode, opt, -1, ADDR_SINK);
   } else {
-    forward(len, Ask{ip, port, qtype, qclass, qEnd, ListHash::h48(name, n), opt, (int8_t)cli});
+    const uint64_t h48 = ListHash::h48(name, n);
+    if (!(cf & CF_NONE) && _cache) {
+      if (cacheAnswer(h48, qtype, cf, qEnd, ip, port, false)) { statCacheHit++; return; }
+      statCacheMiss++;
+    }
+    forward(len, Ask{ip, port, qtype, qclass, qEnd, h48, opt, (int8_t)cli, cf});
   }
 }
 
@@ -578,6 +605,7 @@ void DnsFilter::forward(int len, const Ask &a) {
   p.cli      = a.cli;
   _cli[a.cli].pend++;
   p.opt      = a.opt;
+  p.cf       = a.cf;
 
   // EDNS0: if the client allows large answers, clamp to 1232 bytes — larger packets would not
   // pass through us intact. The OPT record follows the question (exactly one, checked in
@@ -633,11 +661,125 @@ void DnsFilter::handleUpstreamReply(int fd, int len, IPAddress from, uint16_t po
     if (p->state == WAIT1) return escalate(*p);
     if (p->bad != 3) return;
   }
+  statUpMs += millis() - p->t0;
+  statUpN++;
+  // Both servers failed: an expired cache answer is better than SERVFAIL
+  if (rc == RC_SERVFAIL && cacheFind(p->h48, p->qtype, p->cf, true)) {
+    memcpy(_buf, raw(*p), p->qEnd);              // client ID and question for the stale answer
+    wr16(_buf, p->origId);
+    if (!cacheAnswer(p->h48, p->qtype, p->cf, p->qEnd, p->ip, p->port, true))
+      sendReply(p->qEnd, p->qtype, p->ip, p->port, RC_SERVFAIL, p->opt);
+    release(*p);
+    return;
+  }
+  cacheStore(*p, len);
   wr16(_buf, p->origId);
   sendTo(_buf, len, p->ip, p->port);
   release(*p);
-  statUpMs += millis() - p->t0;
-  statUpN++;
+}
+
+// ================================================================ answer cache
+// The slots are in PSRAM. Only the DNS task reads and writes them; the web reads only the counters.
+DnsFilter::CacheHdr *DnsFilter::cacheFind(uint64_t h48, uint16_t qtype, uint8_t cf, bool stale) {
+  if (!_cache) return nullptr;
+  uint8_t *set = _cache + (h48 % CACHE_SETS) * CACHE_WAYS * CACHE_SLOT;
+  const uint32_t now = millis();
+  for (int w = 0; w < CACHE_WAYS; w++) {
+    CacheHdr *h = (CacheHdr *)(set + w * CACHE_SLOT);
+    if (h->kind == K_FREE || h->hlo != (uint32_t)h48 || h->hhi != (uint16_t)(h48 >> 32) || h->qtype != qtype ||
+        h->flags != cf)
+      continue;
+    if (stale) return h->kind == K_POS ? h : nullptr;   // only real answers are sent stale
+    return now - h->storedMs < h->life * 1000u ? h : nullptr;
+  }
+  return nullptr;
+}
+
+// Sends a cached answer to the query in _buf (client ID and question, qEnd bytes).
+// The question must match byte for byte, letter case aside. TTL = max(min(ttl, life) - age, 1).
+// stale: also expired entries, TTLs at most STALE_TTL. Returns false if there is no entry.
+bool DnsFilter::cacheAnswer(uint64_t h48, uint16_t qtype, uint8_t cf, int qEnd, IPAddress ip, uint16_t port,
+                            bool stale) {
+  if (cf & CF_NONE) return false;
+  const CacheHdr *h = cacheFind(h48, qtype, cf, stale);
+  if (!h) return false;
+  const uint8_t *pk = (const uint8_t *)(h + 1);
+  const int len = h->len;
+  if (len < qEnd) return false;
+  for (int i = SIZEOF_DNS_HDR; i < qEnd; i++)
+    if (tolower(pk[i]) != tolower(_buf[i])) return false;   // another name with the same hash
+  const uint8_t rd = _buf[2] & 0x01;
+  memcpy(_buf + 2, pk + 2, SIZEOF_DNS_HDR - 2);  // flags and counts; the client ID stays
+  _buf[2] = (_buf[2] & 0xFE) | rd;               // RD as in the query
+  memcpy(_buf + qEnd, pk + qEnd, len - qEnd);    // records; the client question stays
+  const uint32_t age = (millis() - h->storedMs) / 1000;
+  // The stored packet passed walkRRs, so the rewrite cannot fail
+  DnsWire::rewriteTtls(_buf, len, stale ? 0 : age, stale ? STALE_TTL : h->life);
+  if (stale) statStale++;
+  sendTo(_buf, len, ip, port);
+  return true;
+}
+
+// Stores the upstream answer in _buf for the query p.
+// RCODE 0 and NXDOMAIN, and SERVFAIL for 5 s. Never TC, REFUSED or a packet over CACHE_PKT bytes.
+void DnsFilter::cacheStore(const Pending &p, int len) {
+  if (!_cache || (p.cf & CF_NONE) || len > CACHE_PKT || (_buf[2] & 0x02)) return;   // 0x02 = TC
+  const uint8_t rc = _buf[3] & 0x0F;
+  uint32_t minTtl = UINT32_MAX;                  // lowest record TTL, OPT aside
+  if (!DnsWire::walkRRs(_buf, len, [&](DnsWire::Section, uint16_t type, int ttlOff, int, uint16_t) {
+        if (type == DnsWire::TYPE_OPT) return;
+        uint32_t t = DnsWire::rd32(_buf + ttlOff);
+        if (t & 0x80000000u) t = 0;
+        if (t < minTtl) minTtl = t;
+      }))
+    return;
+  uint32_t life;
+  uint8_t kind;
+  if (rc == RC_SERVFAIL) {
+    life = FAIL_LIFE;
+    kind = K_FAIL;
+  } else if (rc == RC_OK && rd16(_buf + 6)) {    // answer records
+    life = minTtl < POS_MIN ? POS_MIN : minTtl > POS_MAX ? POS_MAX : minTtl;
+    kind = K_POS;
+  } else if (rc == RC_OK || rc == RC_NXDOMAIN) { // NODATA or NXDOMAIN: the SOA rule, 30 s without SOA
+    uint32_t t;
+    if (!DnsWire::negTtl(_buf, len, t)) t = NEG_MIN;
+    life = t < NEG_MIN ? NEG_MIN : t > NEG_MAX ? NEG_MAX : t;
+    kind = K_NEG;
+  } else {
+    return;
+  }
+  // The same key, else a free way, else the oldest way
+  uint8_t *set = _cache + (p.h48 % CACHE_SETS) * CACHE_WAYS * CACHE_SLOT;
+  const uint32_t now = millis();
+  CacheHdr *dst = nullptr;
+  uint32_t oldest = 0;
+  for (int w = 0; w < CACHE_WAYS; w++) {
+    CacheHdr *h = (CacheHdr *)(set + w * CACHE_SLOT);
+    if (h->kind != K_FREE && h->hlo == (uint32_t)p.h48 && h->hhi == (uint16_t)(p.h48 >> 32) &&
+        h->qtype == p.qtype && h->flags == p.cf) {
+      dst = h;
+      break;
+    }
+    const uint32_t age = h->kind == K_FREE ? UINT32_MAX : now - h->storedMs;
+    if (!dst || age > oldest) { dst = h; oldest = age; }
+  }
+  if (dst->kind == K_FREE) _cacheUsed++;
+  dst->hlo      = (uint32_t)p.h48;
+  dst->hhi      = (uint16_t)(p.h48 >> 32);
+  dst->qtype    = p.qtype;
+  dst->storedMs = now;
+  dst->life     = life;
+  dst->flags    = p.cf;
+  dst->kind     = kind;
+  dst->len      = len;
+  memcpy(dst + 1, _buf, len);
+}
+
+void DnsFilter::cacheFlush() {
+  if (!_cache) return;
+  for (int i = 0; i < CACHE_SETS * CACHE_WAYS; i++) ((CacheHdr *)(_cache + i * CACHE_SLOT))->kind = K_FREE;
+  _cacheUsed = 0;
 }
 
 // ================================================================ log
