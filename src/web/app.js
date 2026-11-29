@@ -16,9 +16,15 @@ if(document.getElementById('rs'))setTimeout(function(){setInterval(function(){fe
 // A value [text, cls] also sets the colour class.
 var K=document.querySelectorAll('[data-k]');
 if(document.querySelector('main [data-k]'))setInterval(function(){if(!document.hidden)fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){K.forEach(function(e){var v=j[e.dataset.k];if(v==null)return;if(v.pop){e.classList.remove('ok','warn','bad','mut');e.classList.add(v[1]);v=v[0]}e.textContent=v})},function(){})},5000);
-// DNS query log (#lg): filter + pages of 20 in the browser, so the search covers the whole log.
-// lgf(0) = first page (new filter), lgf(-1)/lgf(1) = newer/older; texts come from #lgn data-*
-var lgP=0;function lgf(d){var q=document.getElementById('lf').value.toLowerCase(),o=document.getElementById('lb').checked,m=[],t=document.getElementById('lgn');document.querySelectorAll('#lg tr[data-d]').forEach(function(r){r.style.display='none';if(r.dataset.d.indexOf(q)>=0&&(!o||r.classList.contains('b')))m.push(r)});var n=Math.max(1,Math.ceil(m.length/20));lgP=d?Math.min(n-1,Math.max(0,lgP+d)):0;m.slice(lgP*20,lgP*20+20).forEach(function(r){r.style.display=''});t.textContent=t.dataset.a+(lgP+1)+t.dataset.b+n+t.dataset.c+m.length;document.getElementById('lgp').style.display=n>1?'':'none'}
+// DNS query log and event log (#lg): filter + pages of 20 in the browser, so the search covers the whole log.
+// lgf(0) = first page (new filter), lgf(-1)/lgf(1) = newer/older; texts come from #lgn data-*.
+// Filters that a page has: #lb only blocked (DNS), #ll highest level and #lt module (event log).
+var lgP=0;function lgf(d){var g=function(i){return document.getElementById(i)},q=g('lf').value.toLowerCase(),o=g('lb'),L=g('ll'),G=g('lt'),m=[],t=g('lgn');document.querySelectorAll('#lg tr[data-d],#lg tr[data-l]').forEach(function(r){var s=r.dataset;r.style.display='none';if((s.d||r.textContent.toLowerCase()).indexOf(q)>=0&&(!o||!o.checked||r.classList.contains('b'))&&(!L||s.l<=+L.value)&&(!G||!G.value||s.t==G.value))m.push(r)});var n=Math.max(1,Math.ceil(m.length/20));lgP=d?Math.min(n-1,Math.max(0,lgP+d)):0;m.slice(lgP*20,lgP*20+20).forEach(function(r){r.style.display=''});t.textContent=t.dataset.a+(lgP+1)+t.dataset.b+n+t.dataset.c+m.length;document.getElementById('lgp').style.display=n>1?'':'none'}
+// Event log (/log, #lg[data-e]): newest line first. Every 5 s, while the tab is visible and the first page
+// shows, add the lines after data-e (/log?from= gives only rows; X-End is the next data-e).
+var LG=document.querySelector('#lg[data-e]');
+function lgr(R){var h=LG.rows[0],e=document.getElementById('l0');[].slice.call(R).forEach(function(r){h.after(r);if(e)e.remove()})}
+if(LG){lgr(LG.querySelectorAll('tr[data-l]'));setInterval(function(){if(!document.hidden&&!lgP)fetch('/log?from='+LG.dataset.e,{cache:'no-store'}).then(function(r){var e=r.headers.get('X-End');if(r.ok&&e)return r.text().then(function(h){var t=document.createElement('tbody');t.innerHTML=h;lgr(t.rows);LG.dataset.e=e;lgf(0)})},function(){})},5000)}
 if(document.getElementById('lg'))lgf(0);
 // History charts (section[data-hist], cards from histStart/chart in web.cpp): /api/hist on load, every 30 s
 // and when the tab becomes visible. Fixed value scale (data-y) with a light grid; the x axis spans the real data.

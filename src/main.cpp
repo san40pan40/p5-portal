@@ -13,6 +13,7 @@
  *   web/        — web panel pages
  */
 #include <Arduino.h>
+#include "log.h"
 #include <LittleFS.h>
 #include "app.h"
 #include "app_config.h"
@@ -29,12 +30,12 @@ DnsFilter dns;
 void setup() {
   Serial.begin(115200);
   delay(300);
-  Serial.println("\n=== P5 Portal start ===");
+  Log::begin();                             // first: the boot line and the previous run tail
   Board::begin();
   Config::load();
 
   // Filesystem for the rule lists. true = format on first boot
-  if (!LittleFS.begin(true)) Serial.println("[FS] LittleFS mount failed!");
+  if (!LittleFS.begin(true)) LOGE("sys", "LittleFS mount failed");
 
   Net::begin();
 
@@ -44,7 +45,7 @@ void setup() {
   dns.begin(Config::AP_IP, Config::AP_MASK);
   AntiBypass::begin(Config::AP_IP);         // frame hook for AP clients
   Config::loadDns();
-  Serial.printf("[DNS] filter %s, rules: %u, DoH servers: %u, upstream %s\n",
+  LOGI("dns", "filter %s, rules: %u, DoH servers: %u, upstream %s",
                 dns.enabled() ? "on" : "off", (unsigned)dns.blocklist().size(),
                 (unsigned)dns.bypassList().size(), dns.upstream().toString().c_str());
 
@@ -58,6 +59,7 @@ void loop() {
   Board::loop();
   AntiBypass::loop();
   Metrics::loop();                          // chart samples every 10 s
+  Log::loop();                              // hourly heap and stack marks
   PresetLists::loop();                      // list downloads + swap (never during a DNS lookup)
   delay(1);                                 // yield the CPU to other tasks (Wi-Fi, netcheck)
 }

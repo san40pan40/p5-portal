@@ -1,4 +1,5 @@
 #include "rule_list.h"
+#include "log.h"
 #include <LittleFS.h>
 #include <algorithm>
 
@@ -318,6 +319,6 @@ bool RuleList::load() {
   lastLine(&RuleList::loadLine);
   f.close();
   _truncated = _full;
-  if (_full) Serial.printf("[RULES] %s: limit reached, loaded %u rules, saving disabled\n", _file, (unsigned)_set.size());
+  if (_full) LOGW("list", "%s: limit reached, loaded %u rules, saving disabled", _file, (unsigned)_set.size());
   return true;
 }

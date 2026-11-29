@@ -1,4 +1,5 @@
 #include "app_board.h"
+#include "log.h"
 #include "app_config.h"
 #include "app_network.h"
 
@@ -45,7 +46,7 @@ static void passwordResetWatch() {
   uint32_t held = millis() - pressedAt;
   setLed((held / 200) % 2 ? 40 : 0, 0, 0); // blink red while held
   if (held >= RESET_HOLD) {
-    Serial.println("[RESET] password reset: AP and web panel");
+    LOGI("sys", "password reset: AP and web panel");
     Config::resetPasswords();
     setLed(40, 0, 0);
     delay(1000);

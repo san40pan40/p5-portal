@@ -1,4 +1,5 @@
 #include "app_network.h"
+#include "log.h"
 #include <WiFi.h>
 #include "app.h"
 #include "app_config.h"
@@ -85,35 +86,47 @@ static void checkTask(void *) {
     bool changed = r.ok != s_check.ok;
     s_check = r;
     portEXIT_CRITICAL(&s_mux);
-    if (changed) Serial.printf("[NET] internet %s\n", ok ? "up" : "DOWN");
+    if (changed) LOGI("net", "internet %s", ok ? "up" : "DOWN");
   }
 }
 
+// Short words for the common Wi-Fi disconnect reasons (for the log)
+static const char *reasonText(uint8_t r) {
+  static const struct { uint8_t code; const char *text; } R[] = {
+    {2, "auth expired"}, {3, "auth leave"}, {4, "assoc expired"}, {8, "left"}, {15, "handshake timeout"},
+    {200, "beacon timeout"}, {201, "no AP found"}, {202, "auth failed"}, {203, "assoc failed"}, {204, "handshake timeout"},
+  };
+  for (auto &x : R) if (x.code == r) return x.text;
+  return "other";
+}
+
 // The Wi-Fi driver tells us when the uplink appears or disappears
-static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t) {
+static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
   if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
     s_staConnected = true;
     s_planned = false;
     s_staSince = uptimeSec();
     s_addrsDirty = true;
     IPAddress ip = WiFi.localIP();
-    Serial.printf("[STA] connected to \"%s\", IP=%s, RSSI %d dBm\n", WiFi.SSID().c_str(),
-                  ip.toString().c_str(), WiFi.RSSI());
+    LOGI("net", "connected to \"%s\", IP=%s, RSSI %d dBm", WiFi.SSID().c_str(), ip.toString().c_str(),
+         WiFi.RSSI());
     if (Config::inApSubnet(ip))
-      Serial.println("[STA] WARNING: router network overlaps the AP network — addresses will conflict");
+      LOGW("net", "router network overlaps the AP network — addresses will conflict");
     if (!s_natOn) {                                // enable NAT once
       s_natOn = WiFi.AP.enableNAPT(true);
-      Serial.printf("[NAT] %s\n", s_natOn ? "enabled" : "FAILED");
+      if (s_natOn) LOGI("net", "NAT on");
+      else LOGE("net", "NAT failed");
     }
     requestCheck();
   } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED && s_staConnected) {
     s_staConnected = false;
     if (s_planned) {                               // our own switch, not a failure
       s_planned = false;
-      Serial.println("[STA] left uplink (switching)");
+      LOGI("net", "left uplink (switching)");
     } else {
       s_staDrops = s_staDrops + 1;
-      Serial.println("[STA] uplink lost");
+      uint8_t r = info.wifi_sta_disconnected.reason;
+      LOGW("net", "uplink lost, reason %u (%s)", (unsigned)r, reasonText(r));
     }
   }
 }
@@ -138,17 +151,17 @@ static void beginNet(int8_t i, const Seen *ap) {
     // The board's own resolver is a public DNS, NOT the router: if the router uses the
     // board as its DNS server, that would be a loop.
     WiFi.config(net.st.ip, net.st.gw, net.st.mask, DnsFilter::defaultUpstream());
-    Serial.printf("[STA] static IP %s, gateway %s\n", net.st.ip.toString().c_str(), net.st.gw.toString().c_str());
+    LOGI("net", "static IP %s, gateway %s", net.st.ip.toString().c_str(), net.st.gw.toString().c_str());
   } else {
     WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE);   // DHCP (drops a previous static IP)
   }
   if (ap) {
-    Serial.printf("[STA] connecting to \"%s\" (%02X:%02X:%02X:%02X:%02X:%02X, ch %u, %d dBm)...\n",
+    LOGI("net", "connecting to \"%s\" (%02X:%02X:%02X:%02X:%02X:%02X, ch %u, %d dBm)...",
                   net.ssid.c_str(), ap->bssid[0], ap->bssid[1], ap->bssid[2], ap->bssid[3],
                   ap->bssid[4], ap->bssid[5], ap->ch, ap->rssi);
     WiFi.begin(net.ssid.c_str(), net.pass.c_str(), ap->ch, ap->bssid);
   } else {
-    Serial.printf("[STA] connecting to \"%s\"...\n", net.ssid.c_str());
+    LOGI("net", "connecting to \"%s\"...", net.ssid.c_str());
     WiFi.begin(net.ssid.c_str(), net.pass.c_str());
   }
   // With a static IP the addresses are known up front — loop protection works even
@@ -220,7 +233,7 @@ static void maybeRoam() {
     int8_t i = knownIndex(a.ssid);
     if (i < 0) continue;
     if (a.rssi >= cur + ROAM_GAIN) {
-      Serial.printf("[STA] roaming: %d dBm -> \"%s\" %d dBm\n", cur, a.ssid, a.rssi);
+      LOGI("net", "roaming: %d dBm -> \"%s\" %d dBm", cur, a.ssid, a.rssi);
       connectTo(i, &a);
       return;
     }
@@ -229,7 +242,7 @@ static void maybeRoam() {
   s_roamWait = s_roamWait ? min(s_roamWait * 2, ROAM_BACKOFF_MAX) : ROAM_BACKOFF_MIN;
   s_roamFailAt = millis();
   s_roamRssi = cur;
-  Serial.printf("[STA] no better uplink at %d dBm, next roam scan in %u min\n", cur, (unsigned)(s_roamWait / 60000));
+  LOGI("net", "no better uplink at %d dBm, next roam scan in %u min", cur, (unsigned)(s_roamWait / 60000));
 }
 
 // Copy the scan into the cache: strongest first, one entry per BSSID, hidden SSIDs skipped
@@ -274,7 +287,7 @@ bool startScan() {
     s_scanning = true;
     return true;
   }
-  Serial.println("[STA] scan failed to start");
+  LOGW("net", "scan failed to start");
   if (!s_staConnected) pickAndConnect();            // do not stay idle after the disconnect
   return false;
 }
@@ -283,7 +296,7 @@ void reselect(bool force) {
   int8_t idx = s_activeSsid[0] ? knownIndex(s_activeSsid) : -1;
   if (s_active >= 0 && idx < 0) {                   // the uplink in use was deleted
     s_pending = -1;
-    Serial.printf("[STA] \"%s\" removed from the list — disconnecting\n", s_activeSsid);
+    LOGI("net", "\"%s\" removed from the list — disconnecting", s_activeSsid);
     if (s_staConnected) s_planned = true;
     if (WiFi.getMode() & WIFI_MODE_STA) WiFi.disconnect(false, false, 0);
     s_activeSsid[0] = 0;
@@ -296,7 +309,7 @@ void reselect(bool force) {
   if (idx < 0) s_attemptAt = millis() - RETRY_MS - 1;   // pick a network on the next loop()
   else if (force) {
     // connectTo() drops the old link first (WiFi.begin() with the same SSID/password would keep it)
-    Serial.printf("[STA] \"%s\" changed — reconnecting\n", s_activeSsid);
+    LOGI("net", "\"%s\" changed — reconnecting", s_activeSsid);
     connectTo(idx, nullptr);
   }
 }
@@ -316,12 +329,12 @@ void begin() {
   // 1) Our access point. If it fails with the stored settings, fall back to the factory
   //    defaults for this boot only (nothing is written to NVS).
   if (!WiFi.softAP(s.apSsid.c_str(), s.apPass.c_str())) {
-    Serial.println("[AP]  failed with stored settings — starting with factory defaults");
+    LOGW("net", "AP failed with stored settings — starting with factory defaults");
     WiFi.softAP(Config::DEFAULT_AP_SSID, Config::DEFAULT_AP_PASS);
   }
   // DHCP gives clients gateway AND DNS = AP_IP, i.e. this board
   WiFi.softAPConfig(Config::AP_IP, Config::AP_IP, Config::AP_MASK, Config::DHCP_START, Config::AP_IP);
-  Serial.printf("[AP]  SSID=\"%s\"  IP=%s\n", WiFi.softAPSSID().c_str(), WiFi.softAPIP().toString().c_str());
+  LOGI("net", "AP SSID=\"%s\"  IP=%s", WiFi.softAPSSID().c_str(), WiFi.softAPIP().toString().c_str());
 
   // 2) Home router. We do not wait here: onWifiEvent reports the connection.
   //    One known network: connect at once. Several: scan first, then join the strongest.
@@ -343,7 +356,7 @@ void loop() {
     IPAddress self = st.on ? st.ip : WiFi.localIP();
     IPAddress gw   = st.on ? st.gw : WiFi.gatewayIP();
     if (dns.setStaAddrs(self, gw))
-      Serial.println("[DNS] upstream pointed at the board/router (loop) — reset to 1.1.1.1");
+      LOGW("dns", "upstream pointed at the board/router (loop) — reset to 1.1.1.1");
   }
 
   // A join waits for our own disconnect (connectTo while the link was up)

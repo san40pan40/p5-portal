@@ -7,6 +7,7 @@
 #include "app_config.h"
 #include "app_network.h"
 #include "anti_bypass.h"
+#include "log.h"
 #include "metrics.h"
 #include "version_gen.h"
 
@@ -148,6 +149,9 @@ static void handleRoot() {
   p += row(T(ST_FLASH), fsUsage());
   p += row(T(ST_AP_MAC), WiFi.softAPmacAddress());
   p += row(T(ST_FIRMWARE), FW_VERSION " (" __DATE__ ")");
+  // A crash restart is red and links to the log: the log starts with the last lines before it
+  p += row(T(ST_LAST_RESTART), Log::resetBad() ? tag(Log::resetText(), "bad") + " <a href=/log>" + T(ST_SEE_LOG) + "</a>"
+                                               : String(Log::resetText()));
   p += "</table></section>";                     // Restart is in Settings > System
   p += "</div>";
   endPage(p);

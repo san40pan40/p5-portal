@@ -1,4 +1,5 @@
 #include "net_fetch.h"
+#include "log.h"
 #include <atomic>
 #include <NetworkClientSecure.h>
 #include <HTTPClient.h>
@@ -31,7 +32,7 @@ static void finish(State st, Err e = E_NONE, int code = 0, const char *detail = 
   s->code = code;
   strlcpy(s->detail, detail, sizeof(s->detail));
   s->state = st;
-  if (st == FAILED) Serial.printf("[FETCH] job %u failed: err %u code %d %s\n", s->job, e, code, detail);
+  if (st == FAILED) LOGW("ota", "job %u failed: err %u code %d %s", s->job, e, code, detail);
 }
 
 static void httpFail(int code) {
@@ -55,7 +56,7 @@ static void runCheck(NetworkClient &c, HTTPClient &h) {
       s->latest[n++] = *p;
     }
   s->latest[n] = 0;
-  Serial.printf("[FETCH] latest release: %s\n", n ? s->latest : "(none)");
+  LOGI("ota", "latest release: %s", n ? s->latest : "(none)");
   finish(DONE);
 }
 
@@ -99,7 +100,7 @@ static void runInstall(NetworkClient &c, HTTPClient &h) {
   const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
   if (len <= 0) return finish(FAILED, E_SIZE);
   if (!part || (size_t)len > part->size) return finish(FAILED, E_TOO_BIG, len / 1024);
-  Serial.printf("[FETCH] firmware %d bytes -> %s\n", len, part->label);
+  LOGI("ota", "firmware %d bytes -> %s", len, part->label);
 
   Board::setActivity(Board::UPDATE);          // purple LED
   if (!Update.begin(len)) {
@@ -115,7 +116,7 @@ static void runInstall(NetworkClient &c, HTTPClient &h) {
     Board::setActivity(Board::IDLE);
     return finish(FAILED, e, got / 1024, e == E_FLASH ? err.c_str() : "");
   }
-  Serial.printf("[FETCH] firmware written, %d bytes\n", got);
+  LOGI("ota", "firmware written, %d bytes", got);
   finish(DONE);                                  // the web layer offers the restart; LED stays purple
 }
 
@@ -145,7 +146,7 @@ static void runGet(NetworkClient &c, HTTPClient &h) {
   if (e != E_NONE) LittleFS.remove(s_path);
   fsChanged();
   if (e != E_NONE) return finish(FAILED, e == E_FLASH ? E_FS : e);
-  Serial.printf("[FETCH] %s: %d bytes\n", s_path, got);
+  LOGI("ota", "%s: %d bytes", s_path, got);
   finish(DONE);
 }
 
@@ -170,7 +171,7 @@ static void task(void *) {
     h.end();
   }                                              // TLS context freed here
 #ifdef P5_PROFILE
-  Serial.printf("[FETCH] done, stack left %u B, heap %u B\n", (unsigned)uxTaskGetStackHighWaterMark(NULL),
+  LOGI("ota", "done, stack left %u B, heap %u B", (unsigned)uxTaskGetStackHighWaterMark(NULL),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 #endif
   s_busy = false;
@@ -196,7 +197,7 @@ Err start(Job job, Status *out, const char *url, const char *path, size_t maxLen
     return E_HEAP;
   }
   s->state = RUNNING;
-  Serial.printf("[FETCH] job %u start, largest internal block %u B\n", job, (unsigned)blk);
+  LOGI("ota", "job %u start, largest internal block %u B", job, (unsigned)blk);
   if (xTaskCreate(task, "fetch", STACK, nullptr, 1, nullptr) != pdPASS) {
     finish(FAILED, E_TASK);
     s_busy = false;

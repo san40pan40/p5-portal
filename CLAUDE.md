@@ -32,7 +32,7 @@ Public repo: github.com/san40pan40/p5-portal (MIT). Plan / roadmap: `TODO.md` â€
 5. Label above the field, hint below it (`.hint`). A textarea or input always has a label, not only a placeholder.
 6. One way to save per form. A switch saves on change. A form has one Save button. The button text names the result ("Save and restart").
 7. Card header is one `h3`. Do not repeat it as a bold title under it. A count goes in the header: "Blocklist (34)".
-8. State words are tags in fixed colours, lowercase: ok = green, warn = amber, bad = red, neutral = grey.
+8. State words are tags in fixed colours: ok = green, warn = amber, bad = red, neutral = grey. CSS shows them in uppercase. Write the strings in lowercase.
 9. Numbers always with a unit and in one format ("217 of 327 KB", "-71 dBm", "7 ms"). Number columns align right.
 10. An empty state tells the next action ("No saved networks. Scan to add one.").
 11. Sentence case for labels, buttons and hints. One word for one thing (always "blocklist", never also "list" or "rules").

@@ -1,4 +1,5 @@
 #include "web.h"
+#include "log.h"
 #include <WiFi.h>
 #include "app_config.h"
 #include "app_network.h"
@@ -45,11 +46,33 @@ static bool credsOk() {
 
 bool accessOk() { return sameOrigin() && credsOk(); }
 
+// Refused requests can come in floods: at most one log line each 10 s. When the window ends,
+// the next request logs how many refusals the window skipped.
+static uint32_t s_refT;
+static unsigned s_refMore;
+
+static void refused(const char *what) {
+  if (s_refT && millis() - s_refT < 10000) { s_refMore++; return; }
+  s_refT = millis() | 1;
+  LOGW("web", "%s %s from %s", what, server.uri().c_str(), server.client().remoteIP().toString().c_str());
+}
+
 // false: the refusal is already sent
 static bool allowed() {
-  if (!sameOrigin()) server.send(403, "text/plain", "Forbidden: cross-site request");
-  else if (!credsOk()) server.requestAuthentication(BASIC_AUTH, "P5 Portal");
-  else return true;
+  if (s_refMore && millis() - s_refT >= 10000) {
+    LOGW("web", "%u more refused requests", s_refMore);
+    s_refMore = 0;
+  }
+  if (!sameOrigin()) {
+    refused("refused cross-site");
+    server.send(403, "text/plain", "Forbidden: cross-site request");
+  } else if (!credsOk()) {
+    // The browser asks first without a password: log only a wrong password
+    if (server.hasHeader("Authorization")) refused("wrong password for");
+    server.requestAuthentication(BASIC_AUTH, "P5 Portal");
+  } else {
+    return true;
+  }
   return false;
 }
 
@@ -122,6 +145,7 @@ void beginPage(const char *title, const char *active, int code, const char *extr
 
   static const struct { const char *path; I18n::Str label; } MENU[] = {
     {"/", I18n::MENU_STATUS}, {"/dns", I18n::MENU_FILTER}, {"/bypass", I18n::MENU_GUARD}, {"/config", I18n::MENU_SETTINGS},
+    {"/log", I18n::MENU_LOG},
   };
   for (auto &m : MENU) {
     h += "<a href='";
@@ -470,11 +494,12 @@ void begin() {
   registerDnsPage();
   registerGuardPage();
   registerConfigPage();
+  registerLogPage();
   server.on("/style.css", HTTP_GET, handleCss);   // styles and script: no password needed, nothing secret
   server.on("/app.js",    HTTP_GET, handleJs);
   server.onNotFound([]() { server.send(404, "text/plain", "404"); });
   server.begin();
-  Serial.printf("[WEB] http://%s\n", Config::AP_IP.toString().c_str());
+  LOGI("web", "http://%s", Config::AP_IP.toString().c_str());
 }
 
 }  // namespace Web

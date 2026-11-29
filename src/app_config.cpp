@@ -1,4 +1,5 @@
 #include "app_config.h"
+#include "log.h"
 #include <Preferences.h>
 #include <lwip/ip4_addr.h>   // ip4_addr_netmask_valid
 #include "app.h"
@@ -99,12 +100,12 @@ static bool loadNets(Settings &s) {
   uint8_t *buf = len ? (uint8_t *)malloc(len) : nullptr;
   if (buf) len = prefs.getBytes(K_NETS, buf, len);
   if (!buf || len < 1 || buf[0] < NETS_VER) {
-    Serial.println("[CFG] stored network list is unreadable — ignoring it");
+    LOGW("cfg", "stored network list is unreadable — ignoring it");
     free(buf);
     return true;
   }
   if (buf[0] > NETS_VER) {
-    Serial.printf("[CFG] network list format v%u is newer than this firmware — not loaded, kept read-only\n", buf[0]);
+    LOGW("cfg", "network list format v%u is newer than this firmware — not loaded, kept read-only", buf[0]);
     s_netsReadOnly = true;
     free(buf);
     return true;
@@ -121,13 +122,13 @@ static bool loadNets(Settings &s) {
     n.ssid = r.ssid;
     n.pass = pass;
     if (!storedNetOk(n.ssid, n.pass)) {
-      Serial.printf("[CFG] dropping invalid stored network #%u\n", (unsigned)i);
+      LOGW("cfg", "dropping invalid stored network #%u", (unsigned)i);
       continue;
     }
     n.st.on = r.stOn;
     n.st.ip = r.ip; n.st.mask = r.mask; n.st.gw = r.gw;
     if (n.st.on && checkStatic(n.st).length()) {
-      Serial.printf("[CFG] static IP of \"%s\" is invalid — using DHCP\n", n.ssid.c_str());
+      LOGW("cfg", "static IP of \"%s\" is invalid — using DHCP", n.ssid.c_str());
       n.st.on = false;
     }
     s.nets[s.netCount++] = n;
@@ -177,7 +178,7 @@ void load() {
     String err = checkStatic(prefs.getString(K_ST_IP, ""), prefs.getString(K_ST_MASK, "255.255.255.0"),
                              prefs.getString(K_ST_GW, ""), n.st);
     if (n.st.on && err.length()) {
-      Serial.println("[CFG] stored static IP is invalid — using DHCP");
+      LOGW("cfg", "stored static IP is invalid — using DHCP");
       n.st.on = false;
     }
     if (storedNetOk(n.ssid, n.pass)) {
@@ -194,10 +195,10 @@ void load() {
     prefs.begin(NS, false);
     saveNets(s);
     prefs.end();
-    Serial.println("[CFG] migrated the uplink network to the new list format");
+    LOGI("cfg", "migrated the uplink network to the new list format");
   }
   if (!validApConfig(s.apSsid, s.apPass)) {
-    Serial.println("[CFG] stored AP settings are invalid — using factory defaults");
+    LOGW("cfg", "stored AP settings are invalid — using factory defaults");
     s.apSsid = DEFAULT_AP_SSID;
     s.apPass = DEFAULT_AP_PASS;
   }
@@ -219,7 +220,7 @@ void save() {
   prefs.putString(K_AP_SSID, s.apSsid);
   prefs.putString(K_AP_PASS, s.apPass);
   if (s_netsReadOnly) {
-    Serial.println("[CFG] network list is read-only (newer format) — not saved");
+    LOGW("cfg", "network list is read-only (newer format) — not saved");
   } else {
     saveNets(s);
     // Mirror the first network into the legacy keys, so an older firmware still connects

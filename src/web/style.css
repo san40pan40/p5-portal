@@ -12,7 +12,7 @@ header{position:sticky;top:0;z-index:9;background:var(--hd);border-bottom:1px so
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:middle;background:currentColor}
 /* Tags (state words) and header chips: one size everywhere, text centred by flex, casing as written */
 .chip,.tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:99px;font-size:12px;line-height:1;white-space:nowrap;vertical-align:middle}
-.chip{gap:4px;background:var(--card);color:var(--mut)}
+.chip{gap:4px;text-box:trim-both ex alphabetic;background:var(--card);color:var(--mut)}
 nav{display:flex;padding:0 8px;max-width:var(--w);margin:auto;overflow-x:auto;scrollbar-width:none}
 nav a{color:var(--mut);text-decoration:none;padding:10px 12px;border-bottom:2px solid transparent;white-space:nowrap}
 nav a:hover{color:var(--txt)}
@@ -65,6 +65,7 @@ form.i{display:inline-flex;margin:0}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row>input{flex:1 1 160px;width:auto;min-width:0}
 .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:auto}
+.actions>select{width:auto}
 /* .ml: a destructive action, pushed to the right end of its row, apart from the primary one */
 .ml,.i:has(>.ml){margin-left:auto}
 
@@ -84,7 +85,7 @@ small{font-size:13px}
 a{color:var(--acc)}
 
 .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.mut{color:var(--mut)}
-.tag{font-weight:600;background:#334155;color:var(--txt)}
+.tag{font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.04em;text-box:trim-both cap alphabetic;background:#334155;color:var(--txt)}
 .tag.ok{background:#14532d;color:#bbf7d0}.tag.bad{background:#7f1d1d;color:#fecaca}.tag.warn{background:#78350f;color:#fde68a}
 .alert,.note{border-radius:10px;padding:10px 14px;margin:0}
 .alert{background:#3b2a0b;border:1px solid var(--warn)}
@@ -134,4 +135,4 @@ tr[data-d] td.mut,tr.b td.mut{white-space:nowrap}
 .lg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 4px 0 8px}
 .tt{position:absolute;top:4px;transform:translateX(-50%);padding:2px 8px;border-radius:6px;background:var(--card);border:1px solid var(--line);font-size:12px;font-weight:500;white-space:nowrap;pointer-events:none}
 /* Phones: the query log drops the client column, so domains get the width */
-@media(max-width:520px){#lg td:nth-child(2),#lg th:nth-child(2){display:none}}
+@media(max-width:520px){#lg:not([data-e]) td:nth-child(2),#lg:not([data-e]) th:nth-child(2){display:none}}

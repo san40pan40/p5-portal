@@ -1,6 +1,7 @@
 // Settings page (/config): known uplink networks (+ nearby scan), access point, panel password,
 // system (firmware, OTA update, reboot). Each card is its own form; only the AP form restarts.
 #include "web.h"
+#include "log.h"
 #include <WiFi.h>
 #include <Update.h>        // OTA: writes the new firmware into the second app partition
 #include "app_config.h"
@@ -380,7 +381,7 @@ struct OtaUpload : Upload {
   bool begin() override {
     err = "";
     if (NetFetch::busy()) { err = T(FW_E_BUSY); return false; }   // an online update may be writing
-    Serial.printf("[OTA] start: %s\n", server.upload().filename.c_str());
+    LOGI("ota", "start: %s", server.upload().filename.c_str());
     Board::setActivity(Board::UPDATE);
     led = true;
     if (Update.begin(UPDATE_SIZE_UNKNOWN)) return true;
@@ -396,7 +397,7 @@ struct OtaUpload : Upload {
     else if (aborted) { Update.abort(); err = T(OTA_ABORTED); }   // no done() follows an abort
     // end(true): verify the image and mark the new partition as the boot partition
     else if (!Update.end(true)) err = Update.errorString();
-    else Serial.printf("[OTA] written %u bytes\n", (unsigned)server.upload().totalSize);
+    else LOGI("ota", "written %u bytes", (unsigned)server.upload().totalSize);
     if (aborted) ledOff();
   }
   void done() override {

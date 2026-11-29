@@ -4,7 +4,7 @@
  * (password + CSRF), routing and small HTML helpers. Each page lives in its own page_*.cpp
  * and registers its routes through route()/routeUpload(), so access control cannot be forgotten.
  *
- * Pages: /  Status · /dns  DNS filter · /bypass  Guard · /config  Settings (+ OTA)
+ * Pages: /  Status · /dns  DNS filter · /bypass  Guard · /config  Settings (+ OTA) · /log  Log
  */
 #include <Arduino.h>
 #include "app.h"
@@ -21,6 +21,7 @@ void registerStatusPage();   // also GET /api/status
 void registerDnsPage();
 void registerGuardPage();
 void registerConfigPage();
+void registerLogPage();      // also GET /api/log
 
 // ---- Routing and access control ----
 // Every route goes through the same check: same-origin POST (CSRF) + panel password.

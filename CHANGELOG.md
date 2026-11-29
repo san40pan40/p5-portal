@@ -8,6 +8,12 @@ The release workflow copies the section of a version into the notes of its GitHu
 ## [Unreleased]
 
 ### Added
+- Event log page (**Log** in the menu). It shows the last events of all modules, with filters for level, module and text.
+  - The page adds new lines every 5 seconds. **Download** gives the log as a text file (`/api/log`).
+  - After a crash or a software restart, the log starts with the last lines of the previous run.
+- The status page shows the reason of the last restart. After a panic, a watchdog reset or a brownout, it links to the log.
+- After a crash, the log shows the crash reason, the program address and the backtrace.
+- `dev.py log` prints the log of the board. `dev.py log -f` follows the new lines. `dev.py log --decode` shows the source lines of the crash addresses.
 - Preset blocklist. One switch on the DNS page turns on a merged list of about 115,000 domains (StevenBlack and HaGeZi Light).
   - The board downloads the list from the `lists` release and keeps it in PSRAM.
   - The board checks for a new version of the list each day.
@@ -15,6 +21,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 - Login switch for the web panel. The default login and password are admin / admin. The login is off by default.
 
 ### Changed
+- Status tags show their text in upper case, centred on the coloured background.
 - Settings, known networks: the saved networks come first. **Scan for networks** is the main action, and **Add** opens a password field for that network only. Manual add is in a closed section.
 - Passwords: the panel shows "Password: saved" and a **Change password** section. An empty field no longer means "keep the password".
 - All pages follow one set of UI rules: one page width, one primary button per card, pager below the list, rare actions in closed sections.

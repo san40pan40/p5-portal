@@ -1,4 +1,5 @@
 #include "preset_lists.h"
+#include "log.h"
 #include <LittleFS.h>
 #include <esp_heap_caps.h>
 #include <esp_rom_crc.h>
@@ -93,7 +94,7 @@ static Err load(const char *p, bool verifyOnly = false) {
   if (e != E_NONE || verifyOnly) {
     free(hs);
     if (e == E_BAD_FILE) {
-      Serial.printf("[BL] %s: bad file, deleted\n", p);
+      LOGW("list", "%s: bad file, deleted", p);
       LittleFS.remove(p);
       fsChanged();
     }
@@ -104,9 +105,9 @@ static Err load(const char *p, bool verifyOnly = false) {
   s_count = cnt;
   s_crc = crc;
   s_bytes = len;
-  Serial.printf("[BL] %u hashes loaded, PSRAM free %u\n", (unsigned)cnt, (unsigned)ESP.getFreePsram());
+  LOGI("list", "%u hashes loaded, PSRAM free %u", (unsigned)cnt, (unsigned)ESP.getFreePsram());
 #ifdef P5_PROFILE
-  Serial.printf("[BL] load took %u ms\n", (unsigned)(millis() - t0));
+  LOGI("list", "load took %u ms", (unsigned)(millis() - t0));
 #endif
   return E_NONE;
 }
@@ -148,7 +149,7 @@ int match(const char *name, size_t n, size_t &off) {
   s_us += us;
   s_max = max(s_max, us);
   if (++s_cnt % 50 == 0)
-    Serial.printf("[BL] lookup avg %u us, max %u us (%u queries), heap %u, PSRAM %u\n", (unsigned)(s_us / s_cnt),
+    LOGI("list", "lookup avg %u us, max %u us (%u queries), heap %u, PSRAM %u", (unsigned)(s_us / s_cnt),
                   (unsigned)s_max, (unsigned)s_cnt, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
   return hit;
 #else
@@ -261,7 +262,7 @@ static void parseIndex() {
     }
   });
   free(js);
-  Serial.printf("[BL] index.json %s\n", ok ? "ok" : "malformed");
+  LOGI("list", "index.json %s", ok ? "ok" : "malformed");
 }
 
 // ================================================================ state
@@ -279,7 +280,7 @@ static void finish(Err e, const Status *st = nullptr) {
   s_state = e == NetFetch::E_MEM ? NEED_LOAD : NEED_FILE;
   s_nextTry = millis() + HOUR_MS;
   s_wait = true;
-  Serial.printf("[BL] failed (err %u), %s, retry in 1 h\n", e, s_hs ? "old data stays active" : "not active");
+  LOGW("list", "failed (err %u), %s, retry in 1 h", e, s_hs ? "old data stays active" : "not active");
 }
 
 // Load the local file. No file or a bad file: download it now.
@@ -318,7 +319,7 @@ uint32_t setEnabled(bool on) {
     LittleFS.remove(PATH_BIN);
     fsChanged();
     s_state = OFF;
-    Serial.printf("[BL] off, free %u KB\n", (unsigned)freeKb());
+    LOGI("list", "off, free %u KB", (unsigned)freeKb());
   }
   s_err = Status();
   Config::setPresetListOn(on);

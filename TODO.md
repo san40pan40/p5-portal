@@ -19,7 +19,9 @@ Flash budget: the app partition is 1.5 MB. The firmware now uses 88.9 %. Stop an
   The board checks a new list file before it replaces the old file.
 - [x] Pass C: CPU 160 MHz (about 2 °C cooler, DNS +1 ms), no STA modem sleep, no driver Wi-Fi writes to NVS.
   DNS log without `String`, Guard hook on AP start, `dev.py size`.
-- [x] Batch 1, UI consistency: settings redesign (networks list, scan, Change password), one switch pattern, UI rules in CLAUDE.md, audit fixes on all pages, readable charts.
+- [x] Batch 1, UI consistency: settings redesign (networks list, scan, Change password), one switch pattern.
+  UI rules in CLAUDE.md, audit fixes on all pages, readable charts.
+- [x] Batch 2, logging: `log.*` ring in PSRAM with a crash tail in RTC RAM, `/log` page, restart reason, panic PC and backtrace, `dev.py log` (`-f`, `--decode`).
 - [x] Panel login switch (default off, admin / admin). A password reset turns it off.
 - [x] Simplify pass B: shared page helpers, one upload handler interface, one line splitter, LED activity priority, integer version compare.
 
@@ -27,34 +29,6 @@ Flash budget: the app partition is 1.5 MB. The firmware now uses 88.9 %. Stop an
 Work in batches. One batch = one coder run (or a few, in order), one review, one commit.
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
-
-### Batch 2. Logging
-Files: new `log.*`, `/log` page, `main.cpp`, all `Serial.printf` calls, `dev.py`.
-Design:
-- One API for all modules: `LOGE / LOGW / LOGI / LOGD(tag, fmt, ...)`. Tag = module (`net`, `dns`, `web`, `ota`, `list`, `sys`). Each line: uptime, level, tag, text.
-- Ring buffer in PSRAM: 32 KB (about 300 lines). Writes are thread-safe (`portMUX`), never block, never allocate. Old lines are overwritten.
-- Crash tail: the last 4 KB of the log also go to an `RTC_NOINIT` buffer. It stays after a panic, a watchdog reset or a software restart (not after a power loss). After the restart, the log starts with the old tail and a "previous run" mark.
-- Boot line: reset reason (`esp_reset_reason`), boot count, firmware version, free heap and PSRAM. A panic handler wrap (`-Wl,--wrap=esp_panic_handler`) adds the exception PC and the backtrace (decode with `addr2line`).
-- IDF and Arduino core messages: `esp_log_set_vprintf` copies them into the same ring (level Warning and higher), so Wi-Fi driver warnings are visible.
-- Level filter at run time (setting, NVS key `loglv`, default Info). `LOGD` is not compiled into release builds (`FW_IS_RELEASE`).
-- Serial output stays on. Without a USB host it costs nothing.
-
-Output:
-- Page `/log`: the last lines with a level and tag filter, auto-refresh, a "Download" button (`/api/log`, plain text) and a "Clear" button.
-- Status page: "Last restart: <reason>" and a link to the log when the reason is panic, watchdog or brownout.
-- `dev.py log`: prints `/api/log`. `dev.py log -f` follows the new lines.
-
-What to log (no log in the DNS hot path, only counters and errors):
-- Wi-Fi: connect, disconnect with the reason code, roam decisions, scan results (count), NAPT state.
-- DNS: upstream timeouts and changes, a list load and its errors, rate limit hits (one line per client per minute).
-- Updates and downloads: start, size, result, HTTP codes, crc errors.
-- Web: login failures, refused requests (Host or Origin), upload errors.
-- System: heap low marks, task stack high-water marks once each hour.
-
-- [ ] 2.1 `log.h/.cpp`: ring, levels, tags, `RTC_NOINIT` tail, boot line, reset reason, IDF capture. Replace the current `Serial.printf` calls.
-- [ ] 2.2 `/log` page, `/api/log`, restart reason on the status page, `dev.py log` and `dev.py log -f`.
-- [ ] 2.3 Panic handler wrap with PC and backtrace. `dev.py log --decode` runs `addr2line` on the addresses.
-- Cost: about 4–6 KB flash, 32 KB PSRAM, 4 KB RTC RAM.
 
 ### Batch 3. Panel and update security
 Files: `web/web.cpp`, `web/page_config.cpp`, `net_fetch.cpp`.
@@ -84,7 +58,7 @@ Files: new `tests/`, new `test/`, new pure headers, `scripts/build_lists.py`. Do
 
 ### Batch 6. DNS engine
 Files: `dns_filter.*`, `main.cpp`, `rule_list.*` (locks), `preset_lists.*` (swap lock).
-- [ ] 6.1 Correct answers (small, no new task yet):
+- [ ] 6.1 Standard-conform answers (small, no new task yet):
   - SERVFAIL to the client when the upstream does not answer. Not silent.
   - Answer locally: private reverse zones (RFC 6303) and `home.arpa` with NXDOMAIN, `localhost` with 127.0.0.1 / ::1, `_dns.resolver.arpa` with NODATA.
   - Private Relay: `mask.icloud.com` and `mask-h2.icloud.com` get NXDOMAIN. This and the Firefox canary apply when the DNS filter is on, not only with the Guard (user decision).
@@ -140,6 +114,7 @@ Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
 - [ ] Workflows: pin the actions by SHA, set `permissions` per job. Pin the pioarduino platform release in `platformio.ini` (not `stable`).
 
 ## Ideas / known gaps
+- Log: IDF warnings need a core built with `CONFIG_LOG_MAXIMUM_LEVEL` = Warning (now Error). Run-time log level setting (`loglv`).
 - Remote syslog over UDP (RFC 5424) for long tests on a PC.
 - Save flash: the page handlers are 7–9 KB each (`dev.py size`). printf and scanf take about 40 KB.
 - Firmware signature (ECDSA P-256): sign in `release.yml`, check on the board (Arduino-ESP32 ≥ 3.3 `Updater_Signing`). Covers the file upload too.

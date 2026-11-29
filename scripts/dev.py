@@ -5,8 +5,9 @@
 # ///
 # Builds the firmware, sends it to the board over Wi-Fi (OTA) and does a smoke test.
 # The script prints only the important lines, so the logs stay short.
-#   uv run scripts/dev.py [all|build|ota|check|usb|size] [--ip 192.168.50.62] [--pass <panel password>] [--user admin]
+#   uv run scripts/dev.py [all|build|ota|check|usb|size|log] [--ip 192.168.50.62] [--pass <panel password>] [--user admin]
 # "all" is the default. It does build, then ota, then check.
+# "log" prints the event log of the board: -f follows the new lines, --decode decodes crash addresses.
 # The panel password comes from --pass or from the environment variable P5_PASS.
 # Exit code 1: a step failed.
 import argparse
@@ -27,7 +28,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, ".pio", "build", "esp32-s3-zero", "firmware.bin")
 ELF = os.path.join(ROOT, ".pio", "build", "esp32-s3-zero", "firmware.elf")
-PAGES = ("/", "/dns", "/bypass", "/config", "/style.css", "/app.js")
+PAGES = ("/", "/dns", "/bypass", "/config", "/log", "/style.css", "/app.js")
 
 # esptool prints Unicode progress bars. In a cp1251 console, the output thread of PIO stops
 # with an error and the upload does not end. UTF-8 mode prevents this.
@@ -219,9 +220,14 @@ def cmd_check():
     if not ok or "0.0.0.0" in ok:
         out("FAIL DNS: example.com not resolved")
         bad += 1
+    # Event log: plain text that starts with log lines (the boot line, or the tail of the previous run)
+    code, _, body = request("/api/log")
+    if code != 200 or not any(parse_line(s) for s in body.decode("utf-8", "replace").splitlines()[:5]):
+        out(f"FAIL /api/log: no log lines ({code})")
+        bad += 1
     if bad:
         sys.exit(1)
-    out("CHECK OK (6 pages 200, api + hist JSON, gzip css, DNS blocks + resolves)")
+    out("CHECK OK (7 pages 200, api + hist + log, gzip css, DNS blocks + resolves)")
 
 
 def cmd_usb(port, dry_run):
@@ -233,16 +239,106 @@ def cmd_usb(port, dry_run):
         fail("USB UPLOAD FAILED")
 
 
-def find_nm():
+def find_tool(name):
+    """Returns the path of a toolchain program, for example "nm" or "addr2line"."""
     home = os.path.expanduser("~")
-    exe = "xtensa-esp32s3-elf-nm" + (".exe" if os.name == "nt" else "")
+    exe = "xtensa-esp32s3-elf-" + name + (".exe" if os.name == "nt" else "")
     p = os.path.join(home, ".platformio", "packages", "toolchain-xtensa-esp32s3", "bin", exe)
     if os.path.isfile(p):
         return p
-    p = shutil.which("xtensa-esp32s3-elf-nm")
+    p = shutil.which("xtensa-esp32s3-elf-" + name)
     if not p:
-        fail("xtensa-esp32s3-elf-nm not found: install PlatformIO")
+        fail(f"xtensa-esp32s3-elf-{name} not found: install PlatformIO")
     return p
+
+
+def find_nm():
+    return find_tool("nm")
+
+
+# ---------------------------------------------------------------- event log
+# A log line: "  12.345 W net  text" (uptime in seconds, level E/W/I/D, tag, text)
+LOG_LINE = re.compile(r"^\s*(\d+\.\d{3}) ([EWID?]) (\S+) +(.*)$")
+# Code addresses of the ESP32-S3 (IRAM 0x403..., flash 0x42...)
+CODE_ADDR = re.compile(r"\b0x4[0-9a-fA-F]{7}\b")
+
+
+def parse_line(s):
+    """Returns (uptime, level, tag, text) of a log line, or None for another line."""
+    m = LOG_LINE.match(s)
+    return (float(m.group(1)), m.group(2), m.group(3), m.group(4)) if m else None
+
+
+def crash_addrs(text):
+    """Returns the code addresses of the crash lines ("crash: ..." and "backtrace: ..."), each one time."""
+    found = []
+    for s in text.splitlines():
+        p = parse_line(s)
+        if p and p[3].startswith(("crash", "backtrace")):
+            for a in CODE_ADDR.findall(p[3]):
+                if a.lower() not in found:
+                    found.append(a.lower())
+    return found
+
+
+def decode(text):
+    addrs = crash_addrs(text)
+    if not addrs:
+        out("No crash lines with addresses in the log.")
+        return
+    if not os.path.isfile(ELF):
+        fail("No firmware.elf. Run: dev.py build (the build must match the firmware on the board)")
+    r = subprocess.run([find_tool("addr2line"), "-pfiaC", "-e", ELF, *addrs], stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    if r.returncode:
+        fail("addr2line failed: " + r.stderr.strip()[:200])
+    out("---- decoded crash addresses ----")
+    for s in r.stdout.splitlines():
+        out(s)
+
+
+def restarted(boot, new_boot, pos, end, text):
+    """True when the board started a new run since the last read (pos > 0)."""
+    if pos == 0:
+        return False
+    if end < pos or (boot and new_boot and boot != new_boot):
+        return True
+    for s in text.splitlines():               # the first lines of a run: boot line or restart mark
+        p = parse_line(s)
+        if p and p[2] == "sys" and (p[3].startswith("boot #") or "previous run" in p[3]):
+            return True
+    return False
+
+
+def cmd_log(follow, dec):
+    code, hd, body = request("/api/log", timeout=10)
+    if code != 200:
+        fail(f"FAIL /api/log -> {code}")
+    text = body.decode("utf-8", "replace")
+    print(text, end="", flush=True)
+    if dec:
+        decode(text)
+    if not follow:
+        return
+    pos = int(hd.get("X-End") or 0)
+    boot = hd.get("X-Boot")
+    try:
+        while True:
+            time.sleep(2)
+            code, hd, body = request(f"/api/log?from={pos}")
+            if code != 200 or not hd.get("X-End"):
+                continue                      # the board restarts: try again
+            end = int(hd["X-End"])
+            text = body.decode("utf-8", "replace")
+            if restarted(boot, hd.get("X-Boot"), pos, end, text):
+                out("---- board restarted ----")
+                boot = hd.get("X-Boot")
+                pos = 0                       # read the new run from the start
+                continue
+            print(text, end="", flush=True)
+            pos = end
+    except KeyboardInterrupt:
+        pass
 
 
 def cmd_size(top, include_ram):
@@ -292,7 +388,9 @@ def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description="Build, flash (OTA or USB) and smoke-test the P5 Portal board.")
-    ap.add_argument("cmd", nargs="?", default="all", choices=("all", "build", "ota", "check", "usb", "size"))
+    ap.add_argument("cmd", nargs="?", default="all", choices=("all", "build", "ota", "check", "usb", "size", "log"))
+    ap.add_argument("-f", "--follow", action="store_true", help="log: print the new lines every 2 s (Ctrl+C stops)")
+    ap.add_argument("--decode", action="store_true", help="log: decode the crash addresses with addr2line and firmware.elf")
     ap.add_argument("--top", type=int, default=30, help="size: number of symbols to print (default 30)")
     ap.add_argument("--all", action="store_true", help="size: include RAM symbols (D, B) in the list")
     ap.add_argument("--ip", default="192.168.50.62", help="board address (default 192.168.50.62)")
@@ -315,6 +413,8 @@ def main():
         cmd_usb(a.port, a.dry_run)
     elif a.cmd == "size":
         cmd_size(a.top, a.all)
+    elif a.cmd == "log":
+        cmd_log(a.follow, a.decode)
     else:
         cmd_build()
         cmd_ota()
