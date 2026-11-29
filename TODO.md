@@ -35,7 +35,7 @@ Each batch lists its files. A later batch does not redo the work of an earlier b
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 
 ### Release v0.3.0
-- [ ] README, CHANGELOG, ask the user, tag **v0.3.0**.
+- [x] README, CHANGELOG. [ ] Tag **v0.3.0** (the user pushes it or confirms it).
 
 ### Batch 5. Tests (no CI yet)
 Files: new `tests/`, new `test/`, new pure headers, `scripts/build_lists.py`. Do it before batch 6: the DNS engine then has tests.

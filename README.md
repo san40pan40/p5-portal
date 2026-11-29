@@ -6,11 +6,12 @@ Connect your phone or laptop to the Wi-Fi of the board. The board shares your ho
 
 ## Features
 
-- **Own Wi-Fi access point** with NAT. The board connects to your home router and shares the internet connection.
+- **Own Wi-Fi access point** with NAT. The board connects to your home router and shares the internet connection. Up to 8 clients can connect.
 - **Several uplink networks.** The board keeps a list of up to 5 known networks. Each network has its own password and its own static-IP settings.
   - The board connects to the strongest known network.
   - When the signal is weaker than −75 dBm, the board moves to a known network that is at least 8 dB stronger.
   - The settings page scans for networks near the board. Add a network with one click.
+  - When the uplink is lost, the board tries again after 30, 60, 120 and then every 300 seconds.
 - **DNS filter.** A blocked domain gets the answer `0.0.0.0`. The board sends all other queries to an upstream resolver (1.1.1.1 by default).
   - Rules: `site.com` (the domain and its subdomains), `*.site.com` (only the subdomains), `*site.com` (any name that ends with `site.com`).
   - You can paste lines from a hosts file (`0.0.0.0 ads.example.com`).
@@ -25,12 +26,24 @@ Connect your phone or laptop to the Wi-Fi of the board. The board shares your ho
   - Strict mode (optional): it blocks HTTPS to the IP addresses of well-known DNS-over-HTTPS servers.
 - **DNS for the whole home network.** Give the board a static IP. Then set this IP as the DNS server in the DHCP settings of your router.
 - **Web panel.**
-  - Pages: status, filter, guard and settings.
-  - The status page updates live. It shows graphs for the last hour: CPU load, free memory, clients, signal and DNS queries.
+  - Pages: status, filter, guard, settings and log.
+  - The status page updates live. It shows charts for the last hour: CPU load, free memory, clients, signal and DNS queries.
+  - Each chart has a constant scale with good, weak and bad bands. It shows the current value with its unit and a status word.
   - The DNS page shows the top 10 blocked domains and the top 10 clients.
-  - A password for the panel is optional. The panel has CSRF protection.
+  - The status page shows the reason of the last restart. After a crash, it links to the log.
+- **Event log.** The log page shows the last events of all modules. You can filter by level, module and text, and download the log as a text file.
+  - After a crash, the log shows the last lines of the previous run, the crash reason and the backtrace.
+- **Panel login.** A switch in **Settings** turns on the login. The login is off by default. The default login and password are `admin` / `admin`.
+- **Panel security.**
+  - The panel accepts only requests to an IP address. A request with a host name gets "403 Forbidden". This stops DNS rebinding attacks.
+  - After 5 wrong passwords from one address, the panel refuses the login from that address for 30 seconds.
+  - The panel has CSRF protection. Other sites cannot show the panel in a frame.
 - **Updates from GitHub.** The settings page checks for the latest release and installs it over HTTPS. You can also upload a `firmware.bin` file from the browser. If the update fails, the old firmware continues to run.
-- **Password reset without a computer.** Hold the **BOOT** button for 5 seconds while the board runs. The board resets only the passwords and keeps all other settings.
+  - Before the installation, the board checks that the file is P5 Portal firmware.
+- **Recovery.**
+  - Firmware rollback: a new firmware must run for 60 seconds with the access point and DNS on. If the board restarts before that, it starts the previous firmware again.
+  - Loop watchdog: if the main loop stops for 30 seconds, the board restarts.
+- **Password reset without a computer.** Hold the **BOOT** button for 5 seconds while the board runs. The board resets the passwords, turns off the panel login and sets `admin` / `admin`. All other settings stay.
 - **Status LED.** Orange: starting. Blue: no router. Yellow: no internet. Green: OK. Purple: update in progress.
 
 ## Hardware
@@ -44,6 +57,7 @@ Board: [Waveshare ESP32-S3-Zero](https://www.waveshare.com/wiki/ESP32-S3-Zero) (
 3. Connect to the Wi-Fi network **`ESP32-Portal`** (password `12345678`). Open **http://192.168.4.1**.
 4. Go to **Settings**. Add your home Wi-Fi network, so the board can get to the internet.
 5. Change the password of the access point.
+6. Optional: set a panel login and password in **Settings**. Then turn on the login.
 
 ### Use the board as the DNS server of your home network
 
@@ -60,7 +74,29 @@ You can add a second DNS server, for example 8.8.8.8. Then the internet continue
 
 The update keeps all settings and rule lists.
 
+After an update, the new firmware must run for 60 seconds. During this time, the panel refuses a new update.
+
+The panel cannot install firmware older than 0.3.0. To install an older version, use USB.
+
 Version 0.2.0 changed the partition table. A board with older firmware needs one installation over USB. This installation erases the rule lists, so export them first and import them after the installation.
+
+## Development
+
+The script `scripts/dev.py` builds, installs and tests the firmware. It operates on Windows and macOS. Run it with `uv run scripts/dev.py <command>` or with `python scripts/dev.py <command>`.
+
+| Command | What it does |
+|---|---|
+| (none) | Build, send over Wi-Fi (OTA), then run the smoke test |
+| `build` | Compile only. Show the errors and the RAM and flash use |
+| `ota` | Send the last build to the board and wait for the restart |
+| `check` | Smoke test: pages, API, DNS block of `doubleclick.net` |
+| `usb` | First installation or recovery over USB (`--port COMx`) |
+| `size` | Show the 30 largest symbols of the firmware |
+| `log` | Show the log of the board (`-f` follows new lines, `--decode` shows the source lines of a crash) |
+
+The script uses the board IP `192.168.50.62`. To use a different IP, add `--ip <address>`.
+
+To test the Python scripts, run `python -m unittest discover -s tests`.
 
 ## Releases
 
@@ -108,9 +144,11 @@ src/
   metrics.*         graph data for the last hour, top 10 tables
   anti_bypass.*     Guard: blocks bypass attempts at packet level
   i18n*             table of UI texts
+  log.*             event log in PSRAM, crash tail, restart reason
   ring.h            small ring buffer for logs
   web/              web panel: shared frame, CSS, JS, one file per page
 scripts/            build helpers (Python)
+tests/              unit tests for the scripts
 partitions_p5.csv   flash layout: 2 x 1.5 MB firmware, 960 KB LittleFS
 ```
 

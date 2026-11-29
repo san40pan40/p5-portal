@@ -7,60 +7,58 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
+### Important
+- The panel cannot install firmware older than 0.3.0. To install an older version, use USB.
+- After an update, the new firmware must run for 60 seconds. During this time, the panel refuses a new update.
+- If the new firmware restarts in these 60 seconds, the board starts the previous firmware again.
+- Open the panel with its IP address. A request with a host name gets "403 Forbidden".
+- The panel login is off by default. Turn it on in **Settings** and change the default login admin / admin.
+
 ### Added
-- Event log page (**Log** in the menu). It shows the last events of all modules, with filters for level, module and text.
-  - The page adds new lines every 5 seconds. **Download** gives the log as a text file (`/api/log`).
-  - After a crash or a software restart, the log starts with the last lines of the previous run.
-- The status page shows the reason of the last restart. After a panic, a watchdog reset or a brownout, it links to the log.
-- After a crash, the log shows the crash reason, the program address and the backtrace.
-- `dev.py log` prints the log of the board. `dev.py log -f` follows the new lines. `dev.py log --decode` shows the source lines of the crash addresses.
 - Preset blocklist. One switch on the DNS page turns on a merged list of about 115,000 domains (StevenBlack and HaGeZi Light).
   - The board downloads the list from the `lists` release and keeps it in PSRAM.
-  - The board checks for a new version of the list each day.
-- `CHANGELOG.md`. The release workflow uses it for the release notes.
-- Login switch for the web panel. The default login and password are admin / admin. The login is off by default.
-- Loop watchdog. If the main loop stops for 30 seconds, the board restarts. The log then shows "task watchdog".
-- Firmware rollback. A new firmware must run for 60 seconds with the access point and DNS on. If the board restarts before that, it starts the previous firmware again. The status page then shows "rolled back" as the restart reason.
-- Status page, System card: the largest free block and the lowest free RAM since boot.
+  - The board checks for a new version of the list each day. During the update, the old list continues to block.
+  - The DNS page shows the download progress and the share of blocked queries.
+  - The list never blocks github.com or githubusercontent.com, so updates always work.
+- Login switch for the web panel. The default login and password are admin / admin.
+- Event log page (**Log** in the menu). It shows the last events of all modules, with filters for level, module and text.
+  - **Download** gives the log as a text file.
+  - After a crash, the log shows the last lines of the previous run, the crash reason and the backtrace.
+- The status page shows the reason of the last restart. After a crash, it links to the log.
+- The status page shows the largest free block and the lowest free RAM since boot.
+- Loop watchdog. If the main loop stops for 30 seconds, the board restarts.
+- Firmware rollback. If a new firmware fails in its first 60 seconds, the board starts the previous firmware again.
+- `dev.py log` prints the log of the board. `dev.py size` shows the largest parts of the firmware.
 
 ### Changed
-- Status tags show their text in upper case, centred on the coloured background.
-- Settings, known networks: the saved networks come first. **Scan for networks** is the main action, and **Add** opens a password field for that network only. Manual add is in a closed section.
-- Passwords: the panel shows "Password: saved" and a **Change password** section. An empty field no longer means "keep the password".
-- All pages follow one set of UI rules: one page width, one primary button per card, pager below the list, rare actions in closed sections.
-- Charts: constant scales with good / weak / bad bands, the current value with its unit and a status word, a grid with time labels, a value on hover or tap. CPU shows the busier core. DNS shows bars per minute.
-- Switches: one style on all pages. The switch alone shows the state, with no on/off text next to it.
-- The access point accepts 8 clients (before: 4). The status page shows the clients as "3/8".
-- Uplink lost: the board tries again after 30, 60, 120 and then every 300 seconds. Fewer scans keep the access point channel stable for clients.
-- Network scans use 120 ms for each channel, so clients see shorter pauses.
-- The preset blocklist never blocks github.com or githubusercontent.com, so firmware and list updates always work. The list build stops when the domain count changes by more than 50 %.
-- The panel is in English only. The panel has no language switch now. This makes the firmware 15 KB smaller.
-- During a daily update of the preset blocklist, the old list continues to block. If the download fails, the board tries again after 1 hour.
-- The DNS page shows the download progress of the preset blocklist without a manual reload.
+- Charts have constant scales with good, weak and bad bands. They show the current value, a time grid and a value on hover.
+- Settings, known networks: **Scan for networks** is the main action. **Add** asks for the password of that network only.
+- Passwords: the panel shows "Password: saved" and a **Change password** section. An empty field no longer keeps the password.
+- All pages use the same layout rules and one switch style.
+- The access point accepts 8 clients (before: 4).
+- Uplink lost: the board tries again after 30, 60, 120 and then every 300 seconds.
+- Network scans are shorter, so clients see shorter pauses.
+- A password reset with the BOOT button also turns off the panel login and sets admin / admin.
+- The panel is in English only. This makes the firmware 15 KB smaller.
 - The update check shows "older than this build" when the running firmware is newer than the latest release.
-- A password reset (BOOT button for 5 s) also turns the panel login off and sets admin / admin.
-- README: new text that describes the current features.
-- The board loads the preset blocklist in parts. DNS answers continue during the load.
-- The "blocked" tile on the DNS page shows the share of blocked queries and updates live.
-- A pre-release build (for example `v0.3.0-rc1`) now offers the final release as an update.
-- The development script is `scripts/dev.py` now. It replaces `scripts/dev.ps1` and operates on Windows and macOS. It has the same commands: `all`, `build`, `ota`, `check` and `usb`.
+- A pre-release build (for example `v0.3.0-rc1`) offers the final release as an update.
+- The development script is `scripts/dev.py`. It operates on Windows and macOS.
 
 ### Fixed
 - After **Scan for networks**, the page stayed at "Scanning…" and did not show the networks.
-- A preset list download deleted the result of an online firmware update. The "installed, restart" message and the automatic restart did not occur, and the old firmware continued to operate.
-- When you added a saved network again, the board cleared its static IP settings. Now the board keeps them and changes only the password.
-- Sometimes there was not sufficient PSRAM for the old and the new data of a preset list. Then the board downloaded the list again each hour. Now the board frees the old data first.
-- A rule list was sometimes loaded only partly when free RAM was low for a short time (for example during an HTTPS download). Until a restart, the board did not save changes to that list.
-- When you add or delete a rule and the board cannot save the list, the message now tells you that the change is not saved.
-- When you deleted a network while the board changed to a different network, the board could connect to the wrong network.
+- When you added a saved network again, the board cleared its static IP settings.
+- When you removed a network during a network change, the board could connect to the wrong network.
+- When free RAM was low, the board sometimes loaded a rule list only partly. Then it did not save changes to that list.
+- When the board cannot save a rule list, the message now tells you that the change is not saved.
 
 ### Security
-- The panel accepts only requests to an IP address. A request with a different host name gets "403 Forbidden". This stops DNS rebinding attacks.
-- The panel pages and API answers tell the browser not to show them in a frame of a different site.
-- After 5 wrong passwords from one address, the panel refuses the login from that address for 30 s.
-- The online update installs the release that the check found. Before, it installed the release that was the latest at the time of the download.
-- After a firmware upload or an online update, the board checks that the file is P5 Portal firmware. If it is not, the board keeps the current firmware and shows an error.
-  - The check looks for a marker that is in this version and all later versions. Thus you cannot install an older version from the panel. To install an older version, use USB.
+- The panel accepts only requests to an IP address. This stops DNS rebinding attacks.
+- Other sites cannot show the panel in a frame.
+- After 5 wrong passwords from one address, the panel refuses the login from that address for 30 seconds.
+- The online update installs the release that the check found, not a later one.
+- The board checks that an uploaded or downloaded file is P5 Portal firmware. If it is not, the board keeps the current firmware.
 
 ## [0.2.0] - 2026-11-27
 
@@ -93,5 +91,6 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 First version (no tag): access point with NAT, DNS filter, Guard, web panel, OTA upload from the browser.
 
-[Unreleased]: https://github.com/san40pan40/p5-portal/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/san40pan40/p5-portal/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/san40pan40/p5-portal/releases/tag/v0.3.0
 [0.2.0]: https://github.com/san40pan40/p5-portal/releases/tag/v0.2.0

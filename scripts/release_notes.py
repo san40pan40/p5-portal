@@ -18,6 +18,8 @@ INSTALL = """### How to install
 - **File:** download `firmware.bin` below. In the panel, go to **Settings → System** and upload the file.
 - **First installation, or a board with firmware older than 0.2.0:** install over USB once.
   OTA cannot change the partition table. Export your rule lists first, because the USB installation removes them.
+- **Older version:** the panel installs only version 0.3.0 or newer. To go back to an older version, install over USB.
+- After an update, wait 60 s before the next update. The board checks the new firmware during that time.
 """
 
 
