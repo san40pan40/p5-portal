@@ -1,11 +1,12 @@
 #pragma once
 /*
  * DNS wire format helpers. Pure C++: no Arduino, no lwIP.
- * The native tests (test/test_dns_name) build this header on the host.
+ * The native tests (test/test_dns_name, test/test_dns_wire) build this header on the host.
  */
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include "list_hash.h"
 
 namespace DnsWire {
 
@@ -88,6 +89,133 @@ inline bool hasOpt(const uint8_t *b, int len, int qEnd) {
   auto r16 = [](const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); };
   return len >= 12 && r16(b + 10) && !r16(b + 6) && !r16(b + 8) && qEnd + 11 <= len &&
          b[qEnd] == 0 && r16(b + qEnd + 1) == 41;
+}
+
+// ---- Reply helpers: answer cache and reply matching (no allocation, bounds checked) ----
+
+inline uint16_t rd16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
+inline uint32_t rd32(const uint8_t *p) {
+  return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+inline void wr32(uint8_t *p, uint32_t v) {
+  p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
+}
+
+static constexpr uint16_t TYPE_SOA = 6;
+static constexpr uint16_t TYPE_OPT = 41;
+static constexpr int MAX_LABELS = 128;
+
+// Sections of the records after the question
+enum Section : uint8_t { SEC_ANSWER, SEC_AUTHORITY, SEC_ADDITIONAL };
+
+// Move off past one name. A compression pointer (2 bytes) ends the name.
+// The function does not follow pointers, so a pointer loop cannot occur.
+// Returns false for a name past the packet end, a reserved label type or more than 128 labels.
+inline bool skipName(const uint8_t *b, int len, int &off) {
+  for (int labels = 0; labels <= MAX_LABELS; labels++) {
+    if (off >= len) return false;
+    const uint8_t l = b[off];
+    if (l == 0) { off++; return true; }
+    if ((l & 0xC0) == 0xC0) {                     // pointer: 2 bytes, end of the name
+      if (off + 2 > len) return false;
+      off += 2;
+      return true;
+    }
+    if (l & 0xC0) return false;                   // 0x40 and 0x80 are reserved label types
+    if (off + 1 + l > len) return false;
+    off += 1 + l;
+  }
+  return false;                                   // too many labels
+}
+
+// Read the only question of a packet (QDCOUNT must be 1).
+// h48 = ListHash::h48 of the lowercase dotted name; qEnd = offset after QCLASS.
+// Returns false for a bad header, a bad name (see parseName) or a truncated question.
+inline bool questionKey(const uint8_t *b, int len, int &qEnd, uint64_t &h48, uint16_t &qtype,
+                        uint16_t &qclass) {
+  if (len < 12 || rd16(b + 4) != 1) return false;
+  char name[256];
+  size_t n = 0;
+  int off = 12;
+  if (!parseName(b, len, off, name, n) || off + 4 > len) return false;
+  h48 = ListHash::h48(name, n);
+  qtype = rd16(b + off);
+  qclass = rd16(b + off + 2);
+  qEnd = off + 4;
+  return true;
+}
+
+// Walk the answer, authority and additional records from off (the end of the questions).
+// fn(Section sec, uint16_t type, int ttlOff, int rdOff, uint16_t rdlen) runs for each record.
+// Returns false if a record is malformed or the packet ends before the last record.
+template <class F>
+inline bool walkFrom(const uint8_t *b, int len, int off, F &&fn) {
+  if (len < 12) return false;
+  const uint16_t cnt[3] = { rd16(b + 6), rd16(b + 8), rd16(b + 10) };
+  for (int s = 0; s < 3; s++) {
+    for (uint16_t i = 0; i < cnt[s]; i++) {
+      if (!skipName(b, len, off) || off + 10 > len) return false;
+      const uint16_t type = rd16(b + off);
+      const uint16_t rdlen = rd16(b + off + 8);
+      const int rdOff = off + 10;
+      if (rdOff + rdlen > len) return false;
+      fn((Section)s, type, off + 4, rdOff, rdlen);
+      off = rdOff + rdlen;
+    }
+  }
+  return true;
+}
+
+// Skip all questions, then walk the records (see walkFrom)
+template <class F>
+inline bool walkRRs(const uint8_t *b, int len, F &&fn) {
+  if (len < 12) return false;
+  int off = 12;
+  for (uint16_t i = rd16(b + 4); i > 0; i--)
+    if (!skipName(b, len, off) || (off += 4) > len) return false;
+  return walkFrom(b, len, off, fn);
+}
+
+// Set each record TTL to max(min(ttl, cap) - age, 1). The OPT pseudo-record keeps its TTL field
+// (it holds the EDNS flags). A TTL with the top bit set counts as 0 (RFC 2181).
+// The function checks the packet first: on false it changes no byte.
+inline bool rewriteTtls(uint8_t *b, int len, uint32_t age, uint32_t cap) {
+  if (!walkRRs(b, len, [](Section, uint16_t, int, int, uint16_t) {})) return false;
+  return walkRRs(b, len, [&](Section, uint16_t type, int ttlOff, int, uint16_t) {
+    if (type == TYPE_OPT) return;
+    uint32_t t = rd32(b + ttlOff);
+    if (t & 0x80000000u) t = 0;
+    if (t > cap) t = cap;
+    wr32(b + ttlOff, t > age ? t - age : 1);
+  });
+}
+
+// TTL of a negative answer (RFC 2308): min(SOA record TTL, SOA MINIMUM).
+// MINIMUM is the last 4 bytes of the SOA data. Uses the first SOA in the authority section.
+// Returns false if the packet is malformed or has no such SOA.
+inline bool negTtl(const uint8_t *b, int len, uint32_t &ttl) {
+  bool found = false;
+  const bool ok = walkRRs(b, len, [&](Section sec, uint16_t type, int ttlOff, int rdOff, uint16_t rdlen) {
+    if (found || sec != SEC_AUTHORITY || type != TYPE_SOA || rdlen < 22) return;   // 2 names + 20
+    uint32_t t = rd32(b + ttlOff);
+    if (t & 0x80000000u) t = 0;
+    const uint32_t m = rd32(b + rdOff + rdlen - 4);
+    ttl = t < m ? t : m;
+    found = true;
+  });
+  return ok && found;
+}
+
+// EDNS state of a packet with one question that ends at qEnd.
+// opt = an OPT record is in the additional section; doBit = its DO flag (DNSSEC OK).
+// Returns false if a record is malformed.
+inline bool ednsInfo(const uint8_t *b, int len, int qEnd, bool &opt, bool &doBit) {
+  opt = doBit = false;
+  return walkFrom(b, len, qEnd, [&](Section sec, uint16_t type, int ttlOff, int, uint16_t) {
+    if (opt || sec != SEC_ADDITIONAL || type != TYPE_OPT) return;
+    opt = true;
+    doBit = (b[ttlOff + 2] & 0x80) != 0;            // TTL field: ext-RCODE, version, flags (DO = top bit)
+  });
 }
 
 }  // namespace DnsWire
