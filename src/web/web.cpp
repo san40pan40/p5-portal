@@ -172,7 +172,6 @@ void routeUpload(const char *uri, Upload &h) {
   server.on(uri, HTTP_POST, [&h]() { if (allowed()) h.done(); }, [&h]() {
     static bool on = false;                      // the current file was accepted
     HTTPUpload &u = server.upload();
-    dns.loop();                                  // keep DNS running during the upload, also a refused one
     feedWdt();                                   // a slow client can take longer than the loop watchdog
     if (u.status == UPLOAD_FILE_START) {
       on = accessOk() && h.begin();
@@ -253,7 +252,6 @@ void flushPage(String &p, size_t over) {
   if (p.length() <= over) return;
   server.sendContent(p);
   p = "";                                        // keeps the buffer for the next card
-  dns.loop();                                    // keep answering DNS while the page is generated
   feedWdt();                                     // long pages and exports to a slow client
 }
 

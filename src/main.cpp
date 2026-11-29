@@ -125,7 +125,6 @@ void setup() {
 }
 
 void loop() {
-  dns.loop();
   server.handleClient();
   Net::loop();
   Board::loop();

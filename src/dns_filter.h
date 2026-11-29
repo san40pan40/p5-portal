@@ -11,11 +11,12 @@
  *   blocklist  — the user's blocklist (/blocklist.txt)
  *   bypassList — DoH/DoT servers for the Guard (/doh.txt), active only while the Guard is on
  * then the preset lists (preset_lists.h), checked after the user's blocklist.
+ * An own FreeRTOS task (core 1, priority 3) serves the sockets, so a slow web client cannot stop DNS.
+ * The task reads the rule sets under DnsLock; loopTask writes them.
  * Plus the canaries (Firefox DoH, iCloud Private Relay -> NXDOMAIN): the client then uses us.
  * Local answers without the upstream: private reverse zones, home.arpa, localhost, _dns.resolver.arpa.
  */
 #include <Arduino.h>
-#include <WiFiUdp.h>
 #include <atomic>
 #include <freertos/FreeRTOS.h>          // portMUX_TYPE
 #include "rule_list.h"
@@ -39,8 +40,8 @@ public:
   static const std::string &firefoxCanary();     // use-application-dns.net
 
   DnsFilter();
-  void begin(IPAddress apIp, IPAddress apMask);   // AP address + mask, so the upstream can't be us
-  void loop();                                    // call continuously from loop()
+  // AP address + mask, so the upstream can't be us. Starts the DNS task: call after loadLists().
+  void begin(IPAddress apIp, IPAddress apMask);
   bool loadLists();
 
   RuleList &blocklist()  { return _block; }
@@ -49,8 +50,8 @@ public:
   // ---- Settings ----
   // The bypass list only applies while the Guard is on (AntiBypass::enabled())
   void setEnabled(bool e)    { _enabled = e; }
-  bool enabled() const       { return _enabled; }
-  bool listening() const     { return _listening; }
+  bool enabled() const       { return _enabled.load(); }
+  bool listening() const     { return _listening.load(); }
   // Board and router addresses in the home network: they can never be the upstream (loop).
   // Returns true if the current upstream had to be reset to the default.
   bool setStaAddrs(IPAddress self, IPAddress gateway);
@@ -65,6 +66,7 @@ public:
   uint32_t statLockMiss = 0;                     // DnsLock timeouts: the query got SERVFAIL
   int  logCount() const { return _log.count(); }
   bool logCopy(int i, DnsLogEntry &out) const;   // 0 = newest; false = no such entry
+  uint32_t stackFree() const;                    // lowest free stack of the DNS task in bytes
 
 private:
   static const int Q_MAX = 64;                    // longest question we keep for a SERVFAIL
@@ -82,6 +84,12 @@ private:
   static const int MAX_PENDING = 64;              // queries come from the AP and the home network
 
   const char *forbiddenUpstream(IPAddress ip) const;   // reason or nullptr
+  static void taskMain(void *self);
+  void run();                                     // the DNS task: never returns
+  void openSockets();                             // binds the sockets that are not open yet
+  void readSocket(int fd, bool client);           // up to 8 packets
+  void expire(uint32_t now);
+  void sendTo(const uint8_t *b, int len, IPAddress ip, uint16_t port);
   void handleQuery(int len, IPAddress ip, uint16_t port);
   void handleUpstreamReply(int len, IPAddress from);
   // Address in an A/AAAA answer with rcode 0: none (NODATA), 0.0.0.0 / :: (block), 127.0.0.1 / ::1
@@ -94,14 +102,16 @@ private:
   Pending *findPending(uint16_t id);
   void addLog(const char *domain, const char *rule, RuleSource src, IPAddress ip, uint8_t list);
 
-  WiFiUDP   _srv;                                 // client socket (port 53)
-  WiFiUDP   _up;                                  // upstream socket
+  // Only the DNS task uses the sockets, _buf, _pend and _key
+  int       _fdSrv = -1;                          // client socket (port 53, all interfaces)
+  int       _fdUp = -1;                           // upstream socket
+  TaskHandle_t _task = nullptr;
   IPAddress _apIp, _apMask, _staSelf, _staGw;
   std::atomic<uint32_t> _upstream{(uint32_t)defaultUpstream()};   // read by the DNS path, written by loopTask
   std::atomic<bool>     _flushReq{false};        // the upstream changed: the DNS path resets its upstream state
   std::string _key;                              // lookup buffer of the DNS path (no malloc per query)
-  bool      _enabled = true;
-  bool      _listening = false;               // the port 53 socket is bound
+  std::atomic<bool> _enabled{true};
+  std::atomic<bool> _listening{false};           // the port 53 socket is bound
   uint8_t   _buf[1500];
   Pending   _pend[MAX_PENDING];
   RuleList  _block, _bypass;

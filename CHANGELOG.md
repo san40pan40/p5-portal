@@ -15,6 +15,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 - The DNS filter blocks iCloud Private Relay (`mask.icloud.com`, `mask-h2.icloud.com`). The device then uses the board for DNS.
 
 ### Changed
+- DNS runs in its own task. A slow page, an export or a list reload no longer delays DNS answers.
 - The Firefox canary (`use-application-dns.net`) applies when the DNS filter is on. Before, it applied only with the Guard.
 - When the upstream does not answer in 3 seconds, the client gets SERVFAIL. Before, the client got no answer.
 - Negative answers from the board contain an SOA record, so clients keep them in the cache for 60 seconds.

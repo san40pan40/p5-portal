@@ -137,18 +137,27 @@ static int lookup(const char *name, size_t n, size_t &off) {
   }
 }
 
+#ifdef P5_PROFILE
+static uint32_t s_profUs, s_profMax, s_profCnt;       // only the DNS task uses them
+static bool     s_profDue;
+
+void profileLog() {
+  if (!s_profDue) return;
+  s_profDue = false;
+  LOGI("list", "lookup avg %u us, max %u us (%u queries), heap %u, PSRAM %u", (unsigned)(s_profUs / s_profCnt),
+       (unsigned)s_profMax, (unsigned)s_profCnt, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+}
+#endif
+
 int match(const char *name, size_t n, size_t &off) {
   if (!s_hs) return -1;
-#ifdef P5_PROFILE                                     // lookup timing on the serial port
-  static uint32_t s_us, s_max, s_cnt;
+#ifdef P5_PROFILE                                     // lookup timing; profileLog() prints it
   const uint32_t t0 = micros();
   const int hit = lookup(name, n, off);
   const uint32_t us = micros() - t0;
-  s_us += us;
-  s_max = max(s_max, us);
-  if (++s_cnt % 50 == 0)
-    LOGI("list", "lookup avg %u us, max %u us (%u queries), heap %u, PSRAM %u", (unsigned)(s_us / s_cnt),
-                  (unsigned)s_max, (unsigned)s_cnt, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+  s_profUs += us;
+  s_profMax = max(s_profMax, us);
+  if (++s_profCnt % 50 == 0) s_profDue = true;
   return hit;
 #else
   return lookup(name, n, off);

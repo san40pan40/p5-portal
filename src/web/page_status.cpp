@@ -189,7 +189,6 @@ static void handleApiHist() {
   beginStream("application/json");
   Metrics::writeHist(server.arg("set") == "dns", [](const char *b, size_t n) {
     server.sendContent(b, n);
-    dns.loop();
     feedWdt();
   });
   endStream();

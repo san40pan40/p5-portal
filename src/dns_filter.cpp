@@ -5,7 +5,11 @@
 #include "i18n.h"             // UI texts: why the filter rejects an upstream
 #include "metrics.h"          // charts history + top tables
 #include "preset_lists.h"     // big downloaded blocklists, checked after the user's list
+#include "log.h"
 #include <esp_random.h>
+#include <esp_task_wdt.h>
+#include <fcntl.h>
+#include <lwip/sockets.h>
 #include <iterator>           // std::size
 #include <lwip/prot/dns.h>    // DNS constants from lwIP: SIZEOF_DNS_HDR, DNS_RRTYPE_A, ...
 
@@ -26,6 +30,9 @@ static const char *const DEFAULT_BYPASS[] = {
 static const uint16_t UPSTREAM_LOCAL_PORT = 53530;
 static const uint32_t UPSTREAM_TIMEOUT_MS = 3000;
 static const uint32_t LOCK_WAIT_MS = 500;       // longest wait for DnsLock; then the query gets SERVFAIL
+static const uint32_t TASK_STACK = 6144;        // bytes; builds with P5_PROFILE log the free part
+static const uint32_t BIND_RETRY_MS = 5000;     // retry a failed socket bind
+static const uint32_t IDLE_WAIT_MS = 1000;      // longest select() wait: the watchdog gets its reset
 static const uint8_t  RRTYPE_OPT = 41;          // EDNS0 OPT record (lwIP has no constant for it)
 static const uint32_t LOCAL_TTL = 60;           // TTL of our own records and SOA MINIMUM (negative cache time)
 // Largest UDP answer we ask the upstream for. 1232 is the "DNS Flag Day 2020" value:
@@ -55,9 +62,40 @@ bool DnsFilter::loadLists() { return _block.load() & _bypass.load(); }   // `&`,
 void DnsFilter::begin(IPAddress apIp, IPAddress apMask) {
   _apIp   = apIp;
   _apMask = apMask;
-  _listening = _srv.begin(DNS_SERVER_PORT);  // all interfaces: AP + router network
-  _up.begin(UPSTREAM_LOCAL_PORT);            // source port for upstream queries
+  if (xTaskCreatePinnedToCore(taskMain, "dns", TASK_STACK, this, 3, &_task, 1) != pdPASS)
+    LOGE("dns", "task start failed");
 }
+
+// Opens and binds a UDP socket on all interfaces, non-blocking. -1 on failure.
+static int udpSocket(uint16_t port) {
+  const int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (fd < 0) return -1;
+  sockaddr_in a = {};
+  a.sin_family      = AF_INET;
+  a.sin_port        = htons(port);
+  a.sin_addr.s_addr = htonl(INADDR_ANY);
+  if (bind(fd, (sockaddr *)&a, sizeof(a)) < 0 || fcntl(fd, F_SETFL, O_NONBLOCK) < 0) {
+    close(fd);
+    return -1;
+  }
+  return fd;
+}
+
+void DnsFilter::openSockets() {
+  if (_fdSrv < 0 && (_fdSrv = udpSocket(DNS_SERVER_PORT)) < 0) LOGW("dns", "port 53 bind failed, retry in 5 s");
+  if (_fdUp < 0 && (_fdUp = udpSocket(UPSTREAM_LOCAL_PORT)) < 0) LOGW("dns", "upstream socket failed, retry in 5 s");
+  _listening = _fdSrv >= 0;
+}
+
+void DnsFilter::sendTo(const uint8_t *b, int len, IPAddress ip, uint16_t port) {
+  sockaddr_in a = {};
+  a.sin_family      = AF_INET;
+  a.sin_port        = htons(port);
+  a.sin_addr.s_addr = (uint32_t)ip;
+  sendto(_fdSrv, b, len, 0, (sockaddr *)&a, sizeof(a));
+}
+
+uint32_t DnsFilter::stackFree() const { return _task ? uxTaskGetStackHighWaterMark(_task) : 0; }
 
 // The upstream must not be ourselves or the router that asks us (a loop), nor 0.0.0.0,
 // loopback or multicast/broadcast. Returns a reason (shown on the page) or nullptr.
@@ -89,43 +127,82 @@ bool DnsFilter::setStaAddrs(IPAddress self, IPAddress gateway) {
   return true;
 }
 
-// ================================================================ main loop
-void DnsFilter::loop() {
-  // 0) the upstream changed. Nothing to reset yet: the answer cache and the fallback state come later.
-  _flushReq.exchange(false);
+// ================================================================ DNS task
+void DnsFilter::taskMain(void *self) { static_cast<DnsFilter *>(self)->run(); }
 
-  // 1) client queries (at most 8 per pass, so the web server gets its turn too)
-  for (int i = 0; i < 8; i++) {
-    if (_srv.parsePacket() <= 0) break;
-    IPAddress ip = _srv.remoteIP();
-    uint16_t port = _srv.remotePort();
-    int len = _srv.read(_buf, sizeof(_buf));
-    handleQuery(len, ip, port);
-  }
-
-  // 2) upstream answers
-  for (int i = 0; i < 8; i++) {
-    if (_up.parsePacket() <= 0) break;
-    IPAddress from = _up.remoteIP();
-    if (_up.remotePort() != DNS_SERVER_PORT) {
-      _up.clear();      // stray packet: must be discarded, or the socket gets stuck on it
-      continue;
+void DnsFilter::run() {
+  esp_task_wdt_add(nullptr);                     // a stuck task restarts the board
+  uint32_t lastBind = 0;
+#ifdef P5_PROFILE
+  uint32_t stackMin = UINT32_MAX;
+#endif
+  for (;;) {
+    esp_task_wdt_reset();
+    const uint32_t now = millis();
+    if ((_fdSrv < 0 || _fdUp < 0) && (!lastBind || now - lastBind >= BIND_RETRY_MS)) {
+      lastBind = now | 1;
+      openSockets();
     }
-    int len = _up.read(_buf, sizeof(_buf));
-    handleUpstreamReply(len, from);
-  }
+    // The upstream changed. Nothing to reset yet: the answer cache and the fallback state come later.
+    _flushReq.exchange(false);
 
-  // 3) expire queries the upstream never answered (every 100 ms is enough)
-  uint32_t now = millis();
-  static uint32_t lastExpire = 0;
-  if (now - lastExpire < 100) return;
-  lastExpire = now;
+    // Wait for a packet, the next pending deadline or IDLE_WAIT_MS
+    uint32_t wait = IDLE_WAIT_MS;
+    for (auto &p : _pend) {
+      if (!p.used) continue;
+      const uint32_t age = now - p.ms;
+      const uint32_t left = age >= UPSTREAM_TIMEOUT_MS ? 0 : UPSTREAM_TIMEOUT_MS - age;
+      if (left < wait) wait = left;
+    }
+    fd_set rd;
+    FD_ZERO(&rd);
+    int maxFd = -1;
+    for (int fd : {_fdSrv, _fdUp}) {
+      if (fd < 0) continue;
+      FD_SET(fd, &rd);
+      if (fd > maxFd) maxFd = fd;
+    }
+    if (maxFd < 0) {
+      vTaskDelay(pdMS_TO_TICKS(wait) + 1);
+    } else {
+      timeval tv = {(time_t)(wait / 1000), (suseconds_t)((wait % 1000) * 1000)};
+      if (select(maxFd + 1, &rd, nullptr, nullptr, &tv) > 0) {
+        if (_fdSrv >= 0 && FD_ISSET(_fdSrv, &rd)) readSocket(_fdSrv, true);
+        if (_fdUp >= 0 && FD_ISSET(_fdUp, &rd)) readSocket(_fdUp, false);
+      }
+    }
+    expire(millis());
+#ifdef P5_PROFILE
+    const uint32_t sf = stackFree();
+    if (sf < stackMin) {
+      stackMin = sf;
+      LOGI("dns", "task stack free %u B", (unsigned)sf);
+    }
+#endif
+  }
+}
+
+// Client queries or upstream answers: at most 8 per pass, then the other socket gets its turn
+void DnsFilter::readSocket(int fd, bool client) {
+  for (int i = 0; i < 8; i++) {
+    sockaddr_in from;
+    socklen_t fl = sizeof(from);
+    const int len = recvfrom(fd, _buf, sizeof(_buf), 0, (sockaddr *)&from, &fl);
+    if (len < 0) break;                          // EWOULDBLOCK: no more packets
+    const IPAddress ip(from.sin_addr.s_addr);
+    if (client) handleQuery(len, ip, ntohs(from.sin_port));
+    else if (ntohs(from.sin_port) == DNS_SERVER_PORT) handleUpstreamReply(len, ip);   // else: stray packet
+  }
+}
+
+// Queries the upstream never answered get SERVFAIL, so the client does not wait for its own timeout
+void DnsFilter::expire(uint32_t now) {
   for (auto &p : _pend) {
-    if (p.used && now - p.ms > UPSTREAM_TIMEOUT_MS) {
+    if (p.used && now - p.ms >= UPSTREAM_TIMEOUT_MS) {
       p.used = false;
       statFailed++;
       if (!p.qLen) continue;                     // the question did not fit: stay silent
-      // Rebuild the query in _buf and answer SERVFAIL, so the client does not wait for its own timeout
+      // Rebuild the query in _buf and answer SERVFAIL
       wr16(_buf, p.origId);
       _buf[2] = p.flags;
       memcpy(_buf + SIZEOF_DNS_HDR, p.q, p.qLen);
@@ -189,6 +266,9 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
       ruleTxt = ruleBuf;
     }
   }
+#ifdef P5_PROFILE
+  PresetLists::profileLog();                     // outside the lock: no LOG under DnsLock
+#endif
   addLog(name, ruleTxt, src, ip, list < 0 ? 0 : list);
   Metrics::dnsQuery((uint32_t)ip, ruleTxt ? name : nullptr);
 
@@ -259,9 +339,7 @@ void DnsFilter::sendReply(int qEnd, uint16_t qtype, IPAddress ip, uint16_t port,
   wr16(r + 6, rdlen ? 1 : 0);                    // answer
   wr16(r + 8, soa ? 1 : 0);                      // authority
   wr16(r + 10, opt ? 1 : 0);                     // additional
-  _srv.beginPacket(ip, port);
-  _srv.write(r, p);
-  _srv.endPacket();
+  sendTo(r, p, ip, port);
 }
 
 // Header-only answer (for queries we do not parse)
@@ -271,9 +349,7 @@ void DnsFilter::sendHeaderOnly(IPAddress ip, uint16_t port, uint8_t rcode) {
   r[2] = DNS_FLAG1_RESPONSE | (_buf[2] & 0x79);
   r[3] = 0x80 | rcode;
   memset(r + 4, 0, 8);                           // no sections
-  _srv.beginPacket(ip, port);
-  _srv.write(r, sizeof(r));
-  _srv.endPacket();
+  sendTo(r, sizeof(r), ip, port);
 }
 
 DnsFilter::Pending *DnsFilter::findPending(uint16_t id) {
@@ -323,9 +399,11 @@ void DnsFilter::forward(int len, int qEnd, uint16_t qtype, IPAddress ip, uint16_
   }
 
   wr16(_buf, id);
-  _up.beginPacket(p.upstream, DNS_SERVER_PORT);
-  _up.write(_buf, len);
-  if (_up.endPacket()) {
+  sockaddr_in a = {};
+  a.sin_family      = AF_INET;
+  a.sin_port        = htons(DNS_SERVER_PORT);
+  a.sin_addr.s_addr = (uint32_t)p.upstream;
+  if (_fdUp >= 0 && sendto(_fdUp, _buf, len, 0, (sockaddr *)&a, sizeof(a)) == len) {
     statForwarded++;
     return;
   }
@@ -343,9 +421,7 @@ void DnsFilter::handleUpstreamReply(int len, IPAddress from) {
   Pending *p = findPending(rd16(_buf));
   if (!p || p->upstream != from) return;
   wr16(_buf, p->origId);
-  _srv.beginPacket(p->ip, p->port);
-  _srv.write(_buf, len);
-  _srv.endPacket();
+  sendTo(_buf, len, p->ip, p->port);
   p->used = false;
   statUpMs += millis() - p->ms;
   statUpN++;

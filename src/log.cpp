@@ -250,9 +250,11 @@ void loop() {
   static uint32_t last;
   if (millis() - last < 3600000UL) return;
   last = millis();
-  LOGI("sys", "heap %u B (min %u B, largest %u B), PSRAM %u B, loop stack left %u B", (unsigned)ESP.getFreeHeap(),
-       (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), (unsigned)ESP.getFreePsram(),
-       (unsigned)uxTaskGetStackHighWaterMark(NULL));
+  TaskHandle_t dnsTask = xTaskGetHandle("dns");
+  LOGI("sys", "heap %u B (min %u B, largest %u B), PSRAM %u B, stack left: loop %u B, dns %u B",
+       (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap(),
+       (unsigned)ESP.getFreePsram(), (unsigned)uxTaskGetStackHighWaterMark(NULL),
+       dnsTask ? (unsigned)uxTaskGetStackHighWaterMark(dnsTask) : 0u);
 }
 
 // Crash hook. The Arduino core already wraps esp_panic_handler: it collects the PC and the backtrace,
