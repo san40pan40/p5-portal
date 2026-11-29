@@ -6,7 +6,7 @@ Public repo: github.com/san40pan40/p5-portal (MIT). Plan / roadmap: `TODO.md` �
 ## Rules
 - Reply to the user in **Ukrainian**; code, comments, docs, commits in **English**.
 - UI is **English only** (Ukrainian was dropped to save flash; no downloadable languages). Never hard-code text in pages — add it to `src/i18n_strings.h` and use `T(ID)`.
-- Never commit or read `dump/`, `tools/`, `.pio/` (third-party firmware dumps, backups, build output).
+- Never commit or read `dump/`, `tools/`, `.pio/` (third-party firmware dumps, backups, build output). Exception: `dev.py size` (and an agent that writes or runs it) may read `.pio/build/*/firmware.elf` through the toolchain `nm`.
 - Commit identity is repo-local (already set). **Claude pushes** after each commit (`GIT_TERMINAL_PROMPT=0 git push`). Tags / GitHub releases / running workflows publish things — ask first.
 - Local scripts: **Python, run with `uv run scripts/<x>.py`** (PEP 723 header, stdlib), must work on Windows and macOS (the user will continue on a Mac). No new PowerShell/bash scripts.
 - GitHub CLI: `gh` (Windows: `C:\Program Files\GitHub CLI\gh.exe`), logged in as the repo owner.
@@ -40,6 +40,7 @@ uv run scripts/dev.py build      # compile only (errors + RAM/Flash summary)
 uv run scripts/dev.py ota        # send the last build to the board, wait for the reboot
 uv run scripts/dev.py check      # smoke test only: pages 200, API JSON, gzip css, DNS blocks doubleclick.net
 uv run scripts/dev.py usb        # first flash / recovery over USB (--port COMx, --dry-run)
+uv run scripts/dev.py size       # 30 largest symbols of firmware.elf + section totals
 ```
 Without uv, `python scripts/dev.py ...` works the same (stdlib only).
 Board on the home LAN: `192.168.50.62` (override `--ip`); panel password via `--pass` or env `P5_PASS` (none now).
