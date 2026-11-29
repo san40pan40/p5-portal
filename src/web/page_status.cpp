@@ -171,14 +171,15 @@ static void handleApiStatus() {
   bool inet = sta && n.ok;
   int rssi = sta ? WiFi.RSSI() : 0;
   const char *hc, *ht = hdrState(hc);
-  char j[600];
+  char j[640];
   snprintf(j, sizeof(j),
            "{\"hd\":[\"\",\"%s\"],\"ht\":\"%s\",\"cl\":\"%s\",\"in\":[\"%s\",\"%s\"],\"inl\":\"%s\",\"rs\":[\"%s\",\"%s\"],"
-           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"ram\":\"%s\"}",
+           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"ram\":\"%s\"}",
            hc, ht, clients().c_str(), inetVal(inet, n.ms).c_str(), inetCls(inet),
            inetLabel(inet), rssiVal(sta, rssi).c_str(), rssiCls(sta, rssi), rssiLabel(sta, rssi).c_str(),
            fmtDur(Net::uptimeSec()).c_str(), (unsigned)dns.statTotal, (unsigned)dns.statBlocked, blockedLabel().c_str(),
-           (unsigned)dns.statForwarded, (unsigned)dns.statFailed, freeRam().c_str());
+           (unsigned)dns.statForwarded, (unsigned)dns.statFailed, (unsigned)dns.statLimited,
+           (unsigned)dns.statSpoof, freeRam().c_str());
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", j);
 }

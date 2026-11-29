@@ -91,6 +91,7 @@ Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
 - [ ] Workflows: pin the actions by SHA, set `permissions` per job. Pin the pioarduino platform release in `platformio.ini` (not `stable`).
 
 ## Ideas / known gaps
+- Rule list reload or a replace import: the DNS task sees an empty or partly filled list for a short time. Build the new set apart and swap it under the lock.
 - A client that sends a request body very slowly holds the web server (single thread). Add a time limit for one upload in `routeUpload`.
 - Log: IDF warnings need a core built with `CONFIG_LOG_MAXIMUM_LEVEL` = Warning (now Error). Run-time log level setting (`loglv`).
 - Remote syslog over UDP (RFC 5424) for long tests on a PC.

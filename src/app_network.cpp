@@ -365,7 +365,8 @@ void loop() {
     const Config::StaticIp &st = s_active >= 0 ? settings.nets[s_active].st : NONE;
     IPAddress self = st.on ? st.ip : WiFi.localIP();
     IPAddress gw   = st.on ? st.gw : WiFi.gatewayIP();
-    if (dns.setStaAddrs(self, gw))
+    IPAddress mask = st.on ? st.mask : WiFi.subnetMask();
+    if (dns.setStaAddrs(self, gw, mask))
       LOGW("dns", "upstream pointed at the board/router (loop) — reset to 1.1.1.1");
   }
 

@@ -4,15 +4,21 @@
 # dependencies = []
 # ///
 # DNS load probes for the board. Stdlib only; works on Windows and macOS.
-#   uv run scripts/dns_probe.py burst      [--ip 192.168.50.62] [--count 200] [--rate 40] [--local]
+#   uv run scripts/dns_probe.py burst      [--ip 192.168.50.62] [--count 200] [--rate 40] [--local] [--at-once]
 #   uv run scripts/dns_probe.py slowexport [--ip ...] [--rate 20] [--path /dns/export] [--kbps 1]
+#   uv run scripts/dns_probe.py spray      [--ip ...] [--rounds 1] [--pps 3000]
 # burst: send --count queries at --rate per second. Print answered, timeouts, p50 and p99.
 # --local asks only blocked names: then the upstream does not count.
+# --at-once sends all queries without a pause: the client rate limit must drop some ("limited").
+# spray: send forged answers (source port 53) to all ports 49152-65535 and real queries meanwhile.
+# Every answer must be real, and the board must count the forged packets ("spoof").
+# burst and spray print the change of the "limited" and "spoof" counters from /api/status.
 # slowexport: read an HTTP page very slowly and send queries at the same time.
 # It asks only blocked names: the board answers them itself, so the upstream speed does not count.
 # Every answer must come in less than --limit ms. A slow web client must not stop DNS.
 # Exit code 1: a check failed.
 import argparse
+import json
 import os
 import random
 import select
@@ -20,6 +26,9 @@ import socket
 import struct
 import sys
 import time
+import urllib.request
+
+SPRAY_IP = bytes([6, 6, 6, 6])                   # the address in the forged answers
 
 NAMES = ["example.com", "wikipedia.org", "github.com", "cloudflare.com", "python.org",
          "doubleclick.net", "adnxs.com", "mozilla.org", "debian.org", "iana.org"]
@@ -31,6 +40,50 @@ def build_query(qid, name, qtype=1):
     hdr = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0)
     q = b"".join(bytes([len(p)]) + p.encode("ascii") for p in name.split(".")) + b"\0"
     return hdr + q + struct.pack(">HH", qtype, 1)
+
+
+def forged_reply(qid, name, qtype=1):
+    """A forged answer to build_query(qid, name): one A record with SPRAY_IP."""
+    q = build_query(qid, name, qtype)
+    hdr = struct.pack(">HHHHHH", qid, 0x8180, 1, 1, 0, 0)
+    return hdr + q[12:] + struct.pack(">HHHIH", 0xC00C, 1, 1, 60, 4) + SPRAY_IP
+
+
+def answer_ips(pkt):
+    """The A record addresses of an answer to one question (no compression in the question)."""
+    try:
+        an = struct.unpack(">H", pkt[6:8])[0]
+        off = 12
+        while pkt[off]:
+            off += 1 + pkt[off]
+        off += 5
+        ips = []
+        for _ in range(an):
+            off += 2 if pkt[off] & 0xC0 == 0xC0 else pkt.index(0, off) + 1 - off
+            rtype, _cls, _ttl, rdlen = struct.unpack(">HHIH", pkt[off:off + 10])
+            off += 10
+            if rtype == 1 and rdlen == 4:
+                ips.append(pkt[off:off + 4])
+            off += rdlen
+        return ips
+    except (IndexError, ValueError, struct.error):
+        return []
+
+
+def counters(ip):
+    """(limited, spoof) from /api/status, or None if the page does not answer."""
+    try:
+        with urllib.request.urlopen(f"http://{ip}/api/status", timeout=5) as r:
+            j = json.load(r)
+        return j.get("limited", 0), j.get("spoof", 0)
+    except (OSError, ValueError):
+        return None
+
+
+def delta(before, after):
+    if before is None or after is None:
+        return "limited ?, spoof ? (no /api/status)"
+    return f"limited +{after[0] - before[0]}, spoof +{after[1] - before[1]}"
 
 
 def reply_id(pkt):
@@ -66,6 +119,8 @@ class Prober:
         self.ids = random.sample(range(65536), 65536)
 
     def send(self):
+        if not self.ids:                         # a long run: use the IDs again
+            self.ids = random.sample(range(65536), 65536)
         qid = self.ids.pop()
         self.sent[qid] = time.perf_counter()
         self.sock.sendto(build_query(qid, random.choice(self.names)), self.addr)
@@ -90,14 +145,18 @@ class Prober:
                 self.answers[qid] = now
 
     def run(self, count, rate, tick=None):
-        """Send count queries at rate per second; tick() runs between the sends."""
+        """Send count queries at rate per second (None = no pause); tick() runs between the sends."""
         t0 = time.perf_counter()
         for n in range(count):
-            self.poll(max(0.0, t0 + n / rate - time.perf_counter()))
+            if rate:
+                self.poll(max(0.0, t0 + n / rate - time.perf_counter()))
             if tick:
                 tick()
-            self.send()
-        self.poll(3.0)                           # wait for the late answers
+            try:
+                self.send()
+            except BlockingIOError:              # the local send buffer is full: wait a little
+                self.poll(0.005)
+        self.poll(4.0)                           # wait for the late answers (SERVFAIL comes after 3 s)
 
     def result(self):
         return stats(self.sent, self.answers)
@@ -109,11 +168,72 @@ def fmt(ans, to, p50, p99):
 
 
 def cmd_burst(a):
+    before = counters(a.ip)
     p = Prober(a.ip, BLOCKED if a.local else NAMES)
-    p.run(a.count, a.rate)
+    p.run(a.count, None if a.at_once else a.rate)
     ans, to, p50, p99 = p.result()
-    print("BURST " + fmt(ans, to, p50, p99))
+    after = counters(a.ip)
+    print(f"BURST{' at once' if a.at_once else ''} " + fmt(ans, to, p50, p99) + "; " + delta(before, after) +
+          f"; panel {'ok' if after is not None else 'NO ANSWER'}")
+    if a.at_once:                                # the rate limit and the socket queue drop part
+        return after is not None and ans > 0
     return to == 0
+
+
+def cmd_spray(a):
+    before = counters(a.ip)
+    q = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    q.setblocking(False)
+    f = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    f.bind(("", 53))                             # the forged answers come from port 53
+    f.setblocking(False)
+    names = [n for n in NAMES if n not in BLOCKED]
+    sent, real, forged = {}, 0, 0
+
+    def read():
+        nonlocal real, forged
+        while True:
+            try:
+                pkt = q.recv(2048)
+            except (BlockingIOError, ConnectionResetError):
+                return
+            qid = reply_id(pkt)
+            if sent.pop(qid, None) is None:
+                continue
+            if SPRAY_IP in answer_ips(pkt):
+                forged += 1
+            else:
+                real += 1
+
+    # Each round sprays all 16384 ports at --pps. A real query goes out every 0.2 s,
+    # and the forged answers carry the name of the last query.
+    for _ in range(a.rounds):
+        t0, nextq, name = time.perf_counter(), 0.0, names[0]
+        for n, port in enumerate(range(49152, 65536)):
+            now = time.perf_counter()
+            if now >= nextq:
+                nextq, name = now + 0.2, random.choice(names)
+                qid = random.randrange(65536)
+                sent[qid] = name
+                q.sendto(build_query(qid, name), (a.ip, 53))
+                fake = forged_reply(random.randrange(65536), name)
+            read()
+            try:
+                f.sendto(fake, (a.ip, port))
+            except (BlockingIOError, OSError):
+                pass
+            delay = t0 + (n + 1) / a.pps - time.perf_counter()
+            if delay > 0:
+                time.sleep(delay)
+    end = time.perf_counter() + 4.0              # late answers
+    while sent and time.perf_counter() < end:
+        read()
+        time.sleep(0.05)
+    q.close()
+    f.close()
+    after = counters(a.ip)
+    print(f"SPRAY real {real}, forged {forged}, no answer {len(sent)}; " + delta(before, after))
+    return forged == 0 and real > 0 and before is not None and after is not None and after[1] > before[1]
 
 
 def cmd_slowexport(a):
@@ -158,11 +278,14 @@ def cmd_slowexport(a):
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="DNS load probes for the board")
-    ap.add_argument("cmd", choices=["burst", "slowexport"])
+    ap.add_argument("cmd", choices=["burst", "slowexport", "spray"])
     ap.add_argument("--ip", default=os.environ.get("P5_IP", "192.168.50.62"))
     ap.add_argument("--count", type=int, default=200, help="burst: queries")
     ap.add_argument("--rate", type=float, default=None, help="queries per second (burst 40, slowexport 20)")
     ap.add_argument("--local", action="store_true", help="burst: blocked names only (answered by the board)")
+    ap.add_argument("--at-once", action="store_true", help="burst: send without a pause (rate limit test)")
+    ap.add_argument("--rounds", type=int, default=1, help="spray: full sprays of all ports 49152-65535")
+    ap.add_argument("--pps", type=float, default=3000.0, help="spray: forged packets per second")
     ap.add_argument("--path", default="/dns/export", help="slowexport: the page to read slowly")
     ap.add_argument("--kbps", type=float, default=1.0, help="slowexport: read speed in KB/s")
     ap.add_argument("--seconds", type=float, default=15.0, help="slowexport: duration")
@@ -177,7 +300,7 @@ def parse_args(argv=None):
 
 def main(argv=None):
     a = parse_args(argv)
-    ok = cmd_burst(a) if a.cmd == "burst" else cmd_slowexport(a)
+    ok = {"burst": cmd_burst, "slowexport": cmd_slowexport, "spray": cmd_spray}[a.cmd](a)
     return 0 if ok else 1
 
 
