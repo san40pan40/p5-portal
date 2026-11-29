@@ -5,7 +5,7 @@
 # ///
 # Builds the firmware, sends it to the board over Wi-Fi (OTA) and does a smoke test.
 # The script prints only the important lines, so the logs stay short.
-#   uv run scripts/dev.py [all|build|ota|check|usb] [--ip 192.168.50.62] [--pass <panel password>]
+#   uv run scripts/dev.py [all|build|ota|check|usb|size] [--ip 192.168.50.62] [--pass <panel password>]
 # "all" is the default. It does build, then ota, then check.
 # The panel password comes from --pass or from the environment variable P5_PASS.
 # Exit code 1: a step failed.
@@ -26,6 +26,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, ".pio", "build", "esp32-s3-zero", "firmware.bin")
+ELF = os.path.join(ROOT, ".pio", "build", "esp32-s3-zero", "firmware.elf")
 PAGES = ("/", "/dns", "/bypass", "/config", "/style.css", "/app.js")
 
 # esptool prints Unicode progress bars. In a cp1251 console, the output thread of PIO stops
@@ -232,13 +233,68 @@ def cmd_usb(port, dry_run):
         fail("USB UPLOAD FAILED")
 
 
+def find_nm():
+    home = os.path.expanduser("~")
+    exe = "xtensa-esp32s3-elf-nm" + (".exe" if os.name == "nt" else "")
+    p = os.path.join(home, ".platformio", "packages", "toolchain-xtensa-esp32s3", "bin", exe)
+    if os.path.isfile(p):
+        return p
+    p = shutil.which("xtensa-esp32s3-elf-nm")
+    if not p:
+        fail("xtensa-esp32s3-elf-nm not found: install PlatformIO")
+    return p
+
+
+def cmd_size(top, include_ram):
+    """Prints the largest flash symbols and the size totals of the last build."""
+    if not os.path.isfile(ELF):
+        fail("No firmware.elf. Run: dev.py build")
+    r = subprocess.run([find_nm(), "--size-sort", "-S", "-C", "--radix=d", ELF],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    if r.returncode:
+        fail("nm failed: " + r.stderr.strip()[:200])
+    syms = []
+    kinds = "TRDB"
+    for line in r.stdout.splitlines():
+        # Line format: <address> <size> <type> <name>
+        p = line.split(None, 3)
+        if len(p) < 4 or len(p[2]) != 1 or not p[1].isdigit():
+            continue
+        size, typ, name = int(p[1]), p[2], p[3]
+        if typ.upper() not in kinds:
+            continue
+        if typ.upper() in "TR" or include_ram:
+            syms.append((size, typ, name))
+    syms.sort(key=lambda s: -s[0])
+    for size, typ, name in syms[:top]:
+        out(f"{size:8d} {typ} {name if len(name) <= 90 else name[:87] + '...'}")
+    # nm does not tell flash rodata from RAM data on this chip: take the totals from the sections
+    sz = find_nm()[::-1].replace("mn-", "ezis-", 1)[::-1]   # ...-elf-nm(.exe) -> ...-elf-size(.exe)
+    r = subprocess.run([sz, "-A", ELF], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       encoding="utf-8", errors="replace")
+    if r.returncode:
+        fail("size failed: " + r.stderr.strip()[:200])
+    groups = {"flash code": (".flash.text",), "flash rodata": (".flash.rodata", ".flash.appdesc"),
+              "IRAM": (".iram0",), "DRAM data": (".dram0.data",), "DRAM bss": (".dram0.bss",)}
+    totals = dict.fromkeys(groups, 0)
+    for line in r.stdout.splitlines():
+        p = line.split()
+        if len(p) >= 2 and p[1].isdigit():
+            for k, prefixes in groups.items():
+                if p[0].startswith(prefixes):
+                    totals[k] += int(p[1])
+    out("TOTAL " + "  ".join(f"{k} {v / 1024:.1f} KB" for k, v in totals.items()))
+
+
 def main():
     global ip, auth
     # pio lines can contain characters that a cp1251 console cannot show
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description="Build, flash (OTA or USB) and smoke-test the P5 Portal board.")
-    ap.add_argument("cmd", nargs="?", default="all", choices=("all", "build", "ota", "check", "usb"))
+    ap.add_argument("cmd", nargs="?", default="all", choices=("all", "build", "ota", "check", "usb", "size"))
+    ap.add_argument("--top", type=int, default=30, help="size: number of symbols to print (default 30)")
+    ap.add_argument("--all", action="store_true", help="size: include RAM symbols (D, B) in the list")
     ap.add_argument("--ip", default="192.168.50.62", help="board address (default 192.168.50.62)")
     ap.add_argument("--pass", dest="password", default=os.environ.get("P5_PASS", ""),
                     help="panel password (default: env P5_PASS)")
@@ -256,6 +312,8 @@ def main():
         cmd_check()
     elif a.cmd == "usb":
         cmd_usb(a.port, a.dry_run)
+    elif a.cmd == "size":
+        cmd_size(a.top, a.all)
     else:
         cmd_build()
         cmd_ota()

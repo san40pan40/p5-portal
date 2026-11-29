@@ -151,9 +151,11 @@ static void handleDns() {
     bool blocked = e.src != RuleSource::None;
     p += "<tr data-d='" + esc(e.domain) + "'" + (blocked ? " class=b" : "") + "><td class=mut>" +
          fmtDur((now - e.ms) / 1000) + "</td><td class=mut>" + e.client.toString() + "</td><td>" + esc(e.domain);
-    if (blocked && e.rule != e.domain) p += String("<br><small class=mut>") + T(DNS_RULE) + esc(e.rule) + "</small>";
+    if (blocked && strcmp(e.rule, e.domain) != 0) p += String("<br><small class=mut>") + T(DNS_RULE) + esc(e.rule) + "</small>";
     p += "</td><td class=a>";
-    switch (e.src) {                              // the button depends on which list matched
+    // A name that filled the log buffer is cut short: a button would add or delete the wrong rule
+    bool cut = strlen(e.domain) >= sizeof(e.domain) - 1 || strlen(e.rule) >= sizeof(e.rule) - 1;
+    if (!cut) switch (e.src) {                    // the button depends on which list matched
       case RuleSource::None:      p += postBtn("/dns/add", T(DNS_BLOCK_BTN), "gh s bad", "domains", e.domain); break;
       case RuleSource::Blocklist: p += postBtn("/dns/del", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
       case RuleSource::Bypass:    p += postBtn("/bypass/del?back=/dns", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;

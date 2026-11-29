@@ -22,8 +22,8 @@
 enum class RuleSource : uint8_t { None, Blocklist, Bypass, Canary, Preset };
 
 struct DnsLogEntry {
-  String     domain;
-  String     rule;      // matching rule ("" = allowed)
+  char       domain[64];   // truncated if longer
+  char       rule[64];     // matching rule ("" = allowed), truncated if longer
   RuleSource src;
   uint8_t    list;      // Preset: index in PresetLists
   IPAddress  client;    // who asked

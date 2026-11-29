@@ -84,19 +84,24 @@ static void attach() {
   if (s_netif) esp_wifi_internal_reg_rxcb(WIFI_IF_AP, rxHook);
 }
 
+static volatile bool s_reattach = false;
+
+static void onApStart(arduino_event_id_t, arduino_event_info_t) { s_reattach = true; }
+
 void begin(IPAddress apIp) {
   s_apIp = (uint32_t)apIp;
   for (int i = 0; i < DOH_COUNT; i++)
     s_dohIps[i] = (uint32_t)IPAddress(DOH_IPS[i][0], DOH_IPS[i][1], DOH_IPS[i][2], DOH_IPS[i][3]);
   attach();
+  WiFi.onEvent(onApStart, ARDUINO_EVENT_WIFI_AP_START);
 }
 
 // ESP-IDF registers its own handler every time the AP (re)starts, overwriting ours.
-// The simple, robust fix is to put ours back every 5 s (it is a single pointer write).
+// The event callback runs in the arduino_events task: it only sets a flag.
+// loop() then puts our hook back.
 void loop() {
-  static uint32_t last = 0;
-  if (millis() - last > 5000) {
-    last = millis();
+  if (s_reattach) {
+    s_reattach = false;
     attach();
   }
 }

@@ -306,10 +306,12 @@ void begin() {
   const bool hasNet = s.netCount > 0;
 
   // Create the check task BEFORE Wi-Fi, so the "connected" event can already wake it
-  xTaskCreate(checkTask, "netcheck", 6144, nullptr, 1, &s_task);
+  xTaskCreate(checkTask, "netcheck", 4096, nullptr, 1, &s_task);
 
   WiFi.onEvent(onWifiEvent);
+  WiFi.persistent(false);                          // we keep our own config; no NVS write on each roam
   WiFi.mode(hasNet ? WIFI_AP_STA : WIFI_AP);
+  WiFi.setSleep(false);                            // no modem sleep: lower latency for AP clients
 
   // 1) Our access point. If it fails with the stored settings, fall back to the factory
   //    defaults for this boot only (nothing is written to NVS).

@@ -103,8 +103,11 @@ void DnsFilter::loop() {
     handleUpstreamReply(len, from);
   }
 
-  // 3) expire queries the upstream never answered
+  // 3) expire queries the upstream never answered (every 100 ms is enough)
   uint32_t now = millis();
+  static uint32_t lastExpire = 0;
+  if (now - lastExpire < 100) return;
+  lastExpire = now;
   for (auto &p : _pend) {
     if (p.used && now - p.ms > UPSTREAM_TIMEOUT_MS) {
       p.used = false;
@@ -299,9 +302,9 @@ void DnsFilter::handleUpstreamReply(int len, IPAddress from) {
 
 // ================================================================ log
 void DnsFilter::addLog(const char *domain, const char *rule, RuleSource src, IPAddress ip, uint8_t list) {
-  DnsLogEntry &e = _log.next();                  // filled in place: strings reuse their memory
-  e.domain = domain;
-  e.rule   = rule ? rule : "";
+  DnsLogEntry &e = _log.next();                  // filled in place
+  strlcpy(e.domain, domain, sizeof(e.domain));
+  strlcpy(e.rule, rule ? rule : "", sizeof(e.rule));
   e.src    = src;
   e.list   = list;
   e.client = ip;
