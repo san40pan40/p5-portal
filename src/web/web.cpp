@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include "app_config.h"
 #include "app_network.h"
+#include "app_board.h"
 #include "assets_gz.h"
 #include "version_gen.h"
 
@@ -44,18 +45,37 @@ static bool credsOk() {
 
 bool accessOk() { return sameOrigin() && credsOk(); }
 
-static void guarded(void (*handler)()) {
-  if (!sameOrigin()) return server.send(403, "text/plain", "Forbidden: cross-site request");
-  if (!credsOk()) return server.requestAuthentication(BASIC_AUTH, "P5 Portal");
-  handler();
+// false: the refusal is already sent
+static bool allowed() {
+  if (!sameOrigin()) server.send(403, "text/plain", "Forbidden: cross-site request");
+  else if (!credsOk()) server.requestAuthentication(BASIC_AUTH, "P5 Portal");
+  else return true;
+  return false;
 }
 
 void route(const char *uri, HTTPMethod method, void (*handler)()) {
-  server.on(uri, method, [handler]() { guarded(handler); });
+  server.on(uri, method, [handler]() { if (allowed()) handler(); });
 }
 
-void routeUpload(const char *uri, void (*done)(), void (*upload)()) {
-  server.on(uri, HTTP_POST, [done]() { guarded(done); }, upload);
+// The chunks arrive before the normal handler runs. Access is checked BEFORE the first chunk
+// is used, so a foreign file can never get flashed or imported. One request runs at a time.
+void routeUpload(const char *uri, Upload &h) {
+  server.on(uri, HTTP_POST, [&h]() { if (allowed()) h.done(); }, [&h]() {
+    static bool on = false;                      // the current file was accepted
+    HTTPUpload &u = server.upload();
+    if (u.status == UPLOAD_FILE_START) {
+      on = accessOk() && h.begin();
+    } else if (!on) {
+      return;                                    // refused: ignore the rest of the file
+    } else if (u.status == UPLOAD_FILE_WRITE) {
+      h.data(u.buf, u.currentSize);
+      dns.loop();                                // keep DNS and the LED running during the upload
+      Board::loop();
+    } else if (u.status == UPLOAD_FILE_END || u.status == UPLOAD_FILE_ABORTED) {
+      on = false;
+      h.end(u.status == UPLOAD_FILE_ABORTED);
+    }
+  });
 }
 
 // ================================================================ page frame
@@ -70,9 +90,15 @@ const char *hdrState(const char *&cls) {
 
 // Pages are streamed: beginPage() sends the HTTP header and the page frame, then each card is
 // built in a small String and sent with flushPage(), endPage() closes. No whole-page String.
-void beginPage(const char *title, const char *active, int code, const char *extraHead) {
+void beginStream(const char *type, int code) {
   server.setContentLength(CONTENT_LENGTH_UNKNOWN);
-  server.send(code, "text/html; charset=utf-8", "");
+  server.send(code, type, "");
+}
+
+void endStream() { server.sendContent(""); }    // an empty chunk ends the chunked response
+
+void beginPage(const char *title, const char *active, int code, const char *extraHead) {
+  beginStream("text/html; charset=utf-8", code);
   String h;
   h.reserve(1200);
   h += "<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>";
@@ -120,7 +146,7 @@ void flushPage(String &p, size_t over) {
 void endPage(String &p) {
   p += "</main></body></html>";
   flushPage(p);
-  server.sendContent("");                        // end of the chunked response
+  endStream();
 }
 
 void sendPage(const char *title, const char *active, const String &body, int code, const char *extraHead) {
@@ -151,13 +177,13 @@ String fetchErrText(const NetFetch::Status &st) {
 }
 
 void sendError(const String &msg, const char *back) {
-  sendPage(T(ERROR_TITLE), "", String("<section class=card><h3>") + T(ERROR_TITLE) + "</h3><p class=bad>" + esc(msg) +
+  sendPage(T(ERROR_TITLE), "", card(T(ERROR_TITLE)) + "<p class=bad>" + esc(msg) +
            "</p><div class=actions><a class='btn g' href='" + back + "'>" + T(BACK) + "</a></div></section>", 400);
 }
 
 // #rs makes app.js poll the board and reopen "/" as soon as it answers; meta refresh is the fallback
 void sendRestartPage(const char *heading, const String &apSsid) {
-  String b = String("<section class=card><h3>") + heading + "</h3>";
+  String b = card(heading);
   if (apSsid.length()) b += String("<div class=alert>") + T(RESTART_CONNECT) + "<b>" + esc(apSsid) + "</b></div>";
   b += String("<p id=rs>") + T(RESTART_TEXT) + "</p></section>";
   sendPage(T(RESTART_TITLE), "", b, 200, "<meta http-equiv=refresh content='12;url=/'>");
@@ -165,10 +191,13 @@ void sendRestartPage(const char *heading, const String &apSsid) {
   ESP.restart();
 }
 
-void redirectMsg(const char *url, const String &msg) {
-  String loc = String(url) + (strchr(url, '?') ? "&" : "?") + "msg=" + urlEncode(msg);
-  server.sendHeader("Location", loc, true);
+void redirect(const String &url) {
+  server.sendHeader("Location", url, true);
   server.send(303, "text/plain", "");
+}
+
+void redirectMsg(const char *url, const String &msg) {
+  redirect(String(url) + (strchr(url, '?') ? "&" : "?") + "msg=" + urlEncode(msg));
 }
 
 void redirectBack(const char *def, const String &msg) {
@@ -177,11 +206,11 @@ void redirectBack(const char *def, const String &msg) {
 }
 
 // ================================================================ HTML pieces
-String esc(const String &s) {
+String esc(const char *s) {
   String o;
-  o.reserve(s.length() + 8);
-  for (unsigned i = 0; i < s.length(); i++) {
-    char c = s[i];
+  o.reserve(strlen(s) + 8);
+  for (; *s; s++) {
+    char c = *s;
     if      (c == '<')  o += "&lt;";
     else if (c == '>')  o += "&gt;";
     else if (c == '&')  o += "&amp;";
@@ -215,6 +244,10 @@ String postBtn(const char *action, const char *label, const char *cls, const cha
   return f;
 }
 
+String card(const char *title, const char *attrs) {
+  return String("<section class=card") + attrs + "><h3>" + title + "</h3>";
+}
+
 String tag(const char *text, const char *cls) { return String("<span class='tag ") + cls + "'>" + text + "</span>"; }
 
 static String dataK(const char *key) { return key ? String(" data-k=") + key : String(); }
@@ -225,8 +258,8 @@ String tile(const String &value, const String &label, const char *cls, const cha
 }
 
 String histStart(const char *set, const char *title) {
-  return String("<section class=card data-hist=") + set + " data-a='" + T(HI_AGO) + "' data-b='" + T(HI_NOW) +
-         "'><h3>" + title + "</h3><div class=chs>";
+  return card(title, (String(" data-hist=") + set + " data-a='" + T(HI_AGO) + "' data-b='" + T(HI_NOW) + "'").c_str()) +
+         "<div class=chs>";
 }
 
 String chart(const char *keys, const char *title, const char *legend, bool total) {
@@ -251,6 +284,12 @@ String saveAlert(const RuleList &l) {
   return l.lastSaveOk() ? String() : String("<div class=alert>") + T(SAVE_FAILED) + "</div>";
 }
 
+String blockedLabel() {
+  char buf[96];
+  snprintf(buf, sizeof(buf), T(ST_BLOCKED_FMT), (unsigned)pct(dns.statBlocked, dns.statTotal));
+  return buf;
+}
+
 // Rule list table (declared in web.h)
 void ruleTable(String &p, const RuleList &l, const char *page, const char *delAction) {
   const size_t PER = 20;
@@ -260,14 +299,9 @@ void ruleTable(String &p, const RuleList &l, const char *page, const char *delAc
        "<input name=q value='" + esc(q) + "' placeholder='" + T(LIST_SEARCH) + "'><button class=g>" +
        T(LIST_FIND) + "</button></form>";
 
-  size_t matched;
-  size_t pg = server.arg("p").toInt();
-  auto rules = l.page(q, pg * PER, PER, matched);
+  size_t matched, pg = server.arg("p").toInt();
+  auto rules = l.page(q, pg, PER, matched);      // pg moves to the last page if the list shrank
   size_t pages = matched ? (matched + PER - 1) / PER : 1;
-  if (pg >= pages) {                     // page number out of range (the list shrank)
-    pg = pages - 1;
-    rules = l.page(q, pg * PER, PER, matched);
-  }
 
   String pager;                          // shown above and below the table
   if (pages > 1) {
@@ -283,11 +317,19 @@ void ruleTable(String &p, const RuleList &l, const char *page, const char *delAc
 
   p += pager + "<div class=tw><table>";
   for (const std::string *r : rules) {
-    String rule(r->c_str());
+    const String e = esc(r->c_str());
     // Icon-only ghost button (✕): the word goes into title / aria-label
-    p += "<tr><td>" + esc(rule) + "</td><td class=a><form class=i method=POST action='" + delAction +
-         "'><input type=hidden name=domain value='" + esc(rule) + "'><button class='gh s' title='" + T(DELETE) +
-         "' aria-label='" + T(DELETE) + "'>&#10005;</button></form></td></tr>";
+    p += "<tr><td>";
+    p += e;
+    p += "</td><td class=a><form class=i method=POST action='";
+    p += delAction;
+    p += "'><input type=hidden name=domain value='";
+    p += e;
+    p += "'><button class='gh s' title='";
+    p += T(DELETE);
+    p += "' aria-label='";
+    p += T(DELETE);
+    p += "'>&#10005;</button></form></td></tr>";
     flushPage(p, 1000);
   }
   if (rules.empty()) p += String("<tr><td class=mut>") + (q.length() ? T(LIST_NOTHING_FOUND) : T(LIST_EMPTY)) + "</td></tr>";
@@ -317,8 +359,7 @@ void ruleDel(RuleList &l, const char *page) {
 void ruleExport(const RuleList &l, const char *name, const char *file) {
   server.sendHeader("Content-Disposition", String("attachment; filename=") + file);
   server.sendHeader("Cache-Control", "no-store");
-  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
-  server.send(200, "text/plain; charset=utf-8", "");
+  beginStream("text/plain; charset=utf-8");
   String p;
   p.reserve(1100);
   p += "# P5 Portal ";
@@ -330,38 +371,41 @@ void ruleExport(const RuleList &l, const char *name, const char *file) {
     flushPage(p, 1000);                          // send in ~1 KB chunks, answer DNS meanwhile
   });
   flushPage(p);
-  server.sendContent("");
+  endStream();
 }
 
-static bool s_impOk, s_impRan, s_impAborted;     // access checked at the start / a file was parsed / it broke off
-void ruleImportUpload(RuleList &l) {
-  HTTPUpload &u = server.upload();
-  if (u.status == UPLOAD_FILE_START) {
-    s_impOk = accessOk();
-    // form fields before the file are already parsed, so the checkbox is known here
-    if (s_impOk) l.importBegin(server.arg("replace") == "1");
-  } else if (!s_impOk) {
-    return;
-  } else if (u.status == UPLOAD_FILE_WRITE) {
-    l.importData(u.buf, u.currentSize);
-    dns.loop();                                  // keep DNS running during the upload
-  } else if (u.status == UPLOAD_FILE_END || u.status == UPLOAD_FILE_ABORTED) {
-    s_impAborted = u.status == UPLOAD_FILE_ABORTED;
-    if (s_impAborted) l.importAbort();           // a partial file must not replace the saved list
-    else l.importEnd();
-    s_impOk = false;
-    s_impRan = true;
+// Rule file import: the list parses the file chunk by chunk
+struct RuleImport : Upload {
+  RuleList &l;
+  const char *page;
+  bool ran = false, aborted = false;             // a file was parsed / it broke off
+  RuleImport(RuleList &list, const char *pg) : l(list), page(pg) {}
+  bool begin() override {
+    ran = aborted = false;
+    l.importBegin(server.arg("replace") == "1"); // form fields before the file are already parsed
+    return true;
   }
-}
+  void data(const uint8_t *buf, size_t len) override { l.importData(buf, len); }
+  void end(bool ab) override {
+    aborted = ab;
+    if (ab) l.importAbort();                     // a partial file must not replace the saved list
+    else l.importEnd();
+    ran = true;
+  }
+  void done() override {                         // access is already checked
+    const bool wasRun = ran, wasAborted = aborted;
+    ran = aborted = false;
+    if (!wasRun) return redirectMsg(page, T(RULES_NONE_ADDED));
+    if (wasAborted) return redirectMsg(page, T(IMP_ABORTED));
+    String m = T(IMP_ADDED) + String(l.importAdded()) + T(IMP_SKIPPED) + String(l.importSkipped());
+    if (l.limitHit()) m += T(RULES_LIMIT);
+    if (l.importAdded()) m += notSaved(l);
+    redirectMsg(page, m);
+  }
+};
 
-void ruleImportDone(RuleList &l, const char *page) {   // via routeUpload(): access already checked
-  if (!s_impRan) return redirectMsg(page, T(RULES_NONE_ADDED));
-  s_impRan = false;
-  if (s_impAborted) return redirectMsg(page, T(IMP_ABORTED));
-  String m = T(IMP_ADDED) + String(l.importAdded()) + T(IMP_SKIPPED) + String(l.importSkipped());
-  if (l.limitHit()) m += T(RULES_LIMIT);
-  if (l.importAdded()) m += notSaved(l);
-  redirectMsg(page, m);
+void routeRuleImport(const char *uri, RuleList &l, const char *page) {
+  routeUpload(uri, *new RuleImport(l, page));    // made once at start, never freed
 }
 
 String ruleIo(const char *page) {

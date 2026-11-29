@@ -101,15 +101,18 @@ static void runInstall(NetworkClient &c, HTTPClient &h) {
   if (!part || (size_t)len > part->size) return finish(FAILED, E_TOO_BIG, len / 1024);
   Serial.printf("[FETCH] firmware %d bytes -> %s\n", len, part->label);
 
-  Board::setLed(30, 0, 40);                      // purple: update in progress
-  if (!Update.begin(len)) return finish(FAILED, E_FLASH, 0, Update.errorString());
+  Board::setActivity(Board::UPDATE);          // purple LED
+  if (!Update.begin(len)) {
+    Board::setActivity(Board::IDLE);
+    return finish(FAILED, E_FLASH, 0, Update.errorString());
+  }
   int got;
   Err e = pump(h, len, fwSink, got);
   if (e == E_NONE && !Update.end(true)) e = E_FLASH;
   if (e != E_NONE) {
     String err = Update.errorString();           // read before abort() resets it
     Update.abort();
-    Board::refreshLed();
+    Board::setActivity(Board::IDLE);
     return finish(FAILED, e, got / 1024, e == E_FLASH ? err.c_str() : "");
   }
   Serial.printf("[FETCH] firmware written, %d bytes\n", got);

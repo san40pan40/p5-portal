@@ -5,10 +5,17 @@
 // "*site.com" is a raw suffix rule; "*.site.com" is subdomains-only (found by hash lookup)
 static inline bool isRawWild(const std::string &r) { return r.size() > 1 && r[0] == '*' && r[1] != '.'; }
 
-static bool isIpLiteral(const String &s) {
+static bool isIpLiteral(const char *t, size_t n) {
+  char b[48];                                    // IPv6 too: hosts files use "::1"
+  if (n >= sizeof(b)) return false;
+  memcpy(b, t, n);
+  b[n] = 0;
   IPAddress ip;
-  return ip.fromString(s);
+  return ip.fromString(b);
 }
+
+// Token separators in a rule line
+static inline bool isSep(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 
 // ================================================================ lookup
 // Walk the domain's suffixes: "a.b.site.com" -> "b.site.com" -> "site.com" -> "com".
@@ -47,95 +54,117 @@ bool RuleList::insert(const std::string &rule, bool heapFloor) {
   return res.second;
 }
 
-bool RuleList::erase(const String &rule) {
-  auto it = _set.find(std::string(rule.c_str()));
+bool RuleList::erase(const std::string &rule) {
+  auto it = _set.find(rule);
   if (it == _set.end()) return false;
   _wild.erase(std::remove(_wild.begin(), _wild.end(), &*it), _wild.end());
   _set.erase(it);
   return true;
 }
 
-// One token -> a rule, or "" if invalid.
+// One token -> a rule in `out`, false if invalid.
 // Accepts: "ads.com", "ADS.com.", "*.ads.com", "*ads.com"
-String RuleList::normalize(String d) {
-  d.trim();
-  d.toLowerCase();
-  while (d.endsWith(".")) d.remove(d.length() - 1);
+bool RuleList::normalize(const char *t, size_t n, std::string &out) {
+  while (n && isspace((unsigned char)*t)) t++, n--;
+  while (n && isspace((unsigned char)t[n - 1])) n--;
+  while (n && t[n - 1] == '.') n--;
 
-  bool wild = d.startsWith("*");                 // a star is only allowed at the start
-  String body = wild ? d.substring(1) : d;
-
-  if (body.length() < 3 || body.length() > 253) return String();
-  if (body.indexOf('.') < 0) return String();    // needs at least one dot
-  if (body.indexOf("..") >= 0) return String();  // empty labels
-  if (!wild && body.startsWith(".")) return String();
-  if (!wild && isIpLiteral(body)) return String();   // "0.0.0.0" is not a domain
-  for (unsigned i = 0; i < body.length(); i++) {
-    char c = body[i];
-    if (!(isalnum((unsigned char)c) || c == '-' || c == '.' || c == '_')) return String();
+  const bool wild = n && *t == '*';              // a star is only allowed at the start
+  const char *b = t + wild;
+  const size_t bl = n - wild;
+  if (bl < 3 || bl > 253 || !memchr(b, '.', bl)) return false;   // needs at least one dot
+  if (!wild && *b == '.') return false;
+  for (size_t i = 0; i < bl; i++) {
+    const char c = b[i];
+    if (!(isalnum((unsigned char)c) || c == '-' || c == '.' || c == '_')) return false;
+    if (c == '.' && i + 1 < bl && b[i + 1] == '.') return false;   // empty label
   }
-  return d;
+  if (!wild && isIpLiteral(b, bl)) return false; // "0.0.0.0" is not a domain
+  out.assign(t, n);
+  for (char &c : out) c = tolower((unsigned char)c);
+  return true;
 }
 
 // One line: "domain", "*.domain", "domain1 domain2", hosts format "0.0.0.0 domain1 domain2"
 // (a leading IP is skipped) or AdBlock "||domain^". "# ..." after a space and whole "!" lines are comments;
 // AdBlock cosmetic rules ("site.com##.ad") are skipped whole — cutting them at '#' would block the site.
 // Counts every rule token as added or skipped (invalid, duplicate, or over the limit).
-void RuleList::addLine(String line, int &added, int &skipped) {
-  int hash = line.indexOf('#');
-  if (hash > 0 && line[hash - 1] != ' ' && line[hash - 1] != '\t') {
-    skipped++;
-    return;
-  }
-  if (hash >= 0) line.remove(hash);
-  line.replace('\t', ' ');
-  line.replace('\r', ' ');
-  line.trim();
-  if (!line.length() || line[0] == '!') return;
-
-  bool first = true;
-  int p = 0;
-  while (p < (int)line.length() && !_full) {
-    int sp = line.indexOf(' ', p);
-    if (sp < 0) sp = line.length();
-    String tok = line.substring(p, sp);
-    p = sp + 1;
-    if (!tok.length()) continue;
-    if (first && isIpLiteral(tok)) { first = false; continue; }   // hosts-file format
-    first = false;
-    if (tok.startsWith("||")) {                  // AdBlock: ||host^ (options after ^ are ignored)
-      int c = tok.indexOf('^');
-      tok = tok.substring(2, c < 0 ? tok.length() : c);
+void RuleList::addLine(const char *s, size_t n, int &added, int &skipped) {
+  if (const char *h = (const char *)memchr(s, '#', n)) {
+    if (h > s && h[-1] != ' ' && h[-1] != '\t') {
+      skipped++;
+      return;
     }
-    String d = normalize(tok);
-    if (d.length() && _impReplace) {             // import "replace": clear only once a valid rule arrives,
+    n = h - s;
+  }
+  bool first = true;
+  std::string rule;
+  for (size_t p = 0; p < n && !_full;) {
+    if (isSep(s[p])) { p++; continue; }
+    const char *t = s + p;
+    while (p < n && !isSep(s[p])) p++;
+    size_t tl = s + p - t;
+    if (first) {
+      first = false;
+      if (*t == '!') return;                     // AdBlock comment line
+      if (isIpLiteral(t, tl)) continue;          // hosts-file format
+    }
+    if (tl >= 2 && t[0] == '|' && t[1] == '|') { // AdBlock: ||host^ (options after ^ are ignored)
+      const char *c = (const char *)memchr(t, '^', tl);
+      tl = (c ? c - t : tl) - 2;
+      t += 2;
+    }
+    const bool ok = normalize(t, tl, rule);
+    if (ok && _impReplace) {                     // import "replace": clear only once a valid rule arrives,
       _impReplace = false;                       // so an empty or wrong file does not wipe the list
       clearRules();
     }
-    if (d.length() && insert(d.c_str())) added++;
+    if (ok && insert(rule)) added++;
     else skipped++;
   }
 }
 
 // Many lines (the add form)
 int RuleList::add(const String &text) {
-  int added = 0, skipped = 0, start = 0;
+  int added = 0, skipped = 0;
   _full = false;
-  while (start <= (int)text.length() && !_full) {
-    int nl = text.indexOf('\n', start);
-    if (nl < 0) nl = text.length();
-    addLine(text.substring(start, nl), added, skipped);
-    start = nl + 1;
+  for (const char *s = text.c_str(), *end = s + text.length(); !_full;) {
+    const char *nl = (const char *)memchr(s, '\n', end - s);
+    addLine(s, (nl ? nl : end) - s, added, skipped);
+    if (!nl) break;
+    s = nl + 1;
   }
   if (added) save();
   return added;
 }
 
+// ================================================================ line splitter (file and upload)
+void RuleList::splitLines(const uint8_t *buf, size_t len, void (RuleList::*onLine)()) {
+  for (size_t i = 0; i < len && !_full; i++) {
+    const char c = (char)buf[i];
+    if (c == '\n') {
+      (this->*onLine)();
+      _line.clear();
+      _lineLong = false;
+    } else if (_line.size() < LINE_CAP) {
+      _line += c;
+    } else {
+      _lineLong = true;                          // a line this long is no rule: skip it
+    }
+  }
+}
+
+void RuleList::lastLine(void (RuleList::*onLine)()) {
+  if (_lineLong || (!_full && !_line.empty())) (this->*onLine)();
+  std::string().swap(_line);                     // give the buffer back
+  _lineLong = false;
+}
+
 // ================================================================ streamed import (file upload)
 void RuleList::importBegin(bool replace) {
-  _impLine.clear();
+  _line.clear();
+  _lineLong = false;
   _impAdded = _impSkipped = 0;
-  _impLong = false;
   _impFirst = true;
   _impReplace = replace;
   _full = false;
@@ -143,31 +172,18 @@ void RuleList::importBegin(bool replace) {
 
 // One complete line of the upload; a UTF-8 BOM at the very start of the file is dropped
 void RuleList::importLine() {
-  const char *p = _impLine.c_str();
-  if (_impFirst && !strncmp(p, "\xEF\xBB\xBF", 3)) p += 3;
+  const char *p = _line.data();
+  size_t n = _line.size();
+  if (_impFirst && n >= 3 && !memcmp(p, "\xEF\xBB\xBF", 3)) p += 3, n -= 3;
   _impFirst = false;
-  if (_impLong) _impSkipped++;
-  else addLine(String(p), _impAdded, _impSkipped);
+  if (_lineLong) _impSkipped++;
+  else addLine(p, n, _impAdded, _impSkipped);
 }
 
-void RuleList::importData(const uint8_t *buf, size_t len) {
-  for (size_t i = 0; i < len && !_full; i++) {
-    char c = (char)buf[i];
-    if (c == '\n') {
-      importLine();
-      _impLine.clear();
-      _impLong = false;
-    } else if (_impLine.size() < IMPORT_LINE_MAX) {
-      _impLine += c;
-    } else {
-      _impLong = true;                           // a line this long is no rule — skip it
-    }
-  }
-}
+void RuleList::importData(const uint8_t *buf, size_t len) { splitLines(buf, len, &RuleList::importLine); }
 
 bool RuleList::importEnd() {
-  if (_impLong || (!_full && !_impLine.empty())) importLine();
-  std::string().swap(_impLine);                  // give the buffer back
+  lastLine(&RuleList::importLine);
   _impReplace = false;
   if (_impAdded) save();
   return _impAdded > 0;
@@ -175,9 +191,9 @@ bool RuleList::importEnd() {
 
 // The upload broke off: drop what was parsed (replace may have cleared the list) and reload the file
 void RuleList::importAbort() {
-  std::string().swap(_impLine);
+  std::string().swap(_line);
+  _lineLong = false;
   _impReplace = false;
-  _impLong = false;
   _impAdded = _impSkipped = 0;
   load();
 }
@@ -190,8 +206,8 @@ void RuleList::clearRules() {
 }
 
 bool RuleList::remove(const String &rule) {
-  String r = normalize(rule);
-  if (!r.length() || !erase(r)) return false;
+  std::string r;
+  if (!normalize(rule.c_str(), rule.length(), r) || !erase(r)) return false;
   save();
   return true;
 }
@@ -206,18 +222,20 @@ void RuleList::forEach(const std::function<void(const std::string &)> &f) const 
   for (auto &s : _set) f(s);
 }
 
-std::vector<const std::string *> RuleList::page(const String &q, size_t offset, size_t limit,
+std::vector<const std::string *> RuleList::page(const String &q, size_t &pg, size_t per,
                                                 size_t &matched) const {
   std::vector<const std::string *> v;
   for (auto &s : _set)
     if (!q.length() || s.find(q.c_str()) != std::string::npos) v.push_back(&s);
   matched = v.size();
+  const size_t pages = matched ? (matched + per - 1) / per : 1;
+  if (pg >= pages) pg = pages - 1;
   // partial_sort orders only the first `end` elements — cheaper than a full sort
-  size_t end = std::min(offset + limit, v.size());
+  const size_t offset = pg * per, end = std::min(offset + per, v.size());
   std::partial_sort(v.begin(), v.begin() + end, v.end(),
                     [](const std::string *a, const std::string *b) { return *a < *b; });
   v.resize(end);
-  v.erase(v.begin(), v.begin() + std::min(offset, end));   // keep just the requested page
+  v.erase(v.begin(), v.begin() + offset);        // keep just the requested page
   return v;
 }
 
@@ -265,6 +283,14 @@ bool fsReplace(const char *tmp, const char *dst) {
   return ok;
 }
 
+// Only save() writes the file, so the rules are already normalised: no re-validation.
+// Only MAX_RULES applies here, not the heap floor: the rules in the file fitted RAM when the user added them.
+// A short heap low (for example a TLS session) must not cut the list and stop saving until a restart.
+void RuleList::loadLine() {
+  while (!_line.empty() && (_line.back() == '\r' || _line.back() == ' ')) _line.pop_back();
+  if (!_line.empty() && !_lineLong) insert(_line, false);
+}
+
 bool RuleList::load() {
   _wild.clear();
   _set.clear();
@@ -281,25 +307,15 @@ bool RuleList::load() {
   if (!f) return false;
   _set.reserve(f.size() / 16 + 16);              // ~16 bytes per rule — fewer rehashes
   // Read in 1 KB blocks and split lines ourselves (byte-by-byte Stream reads are very slow).
-  // Only save() writes this file, so the rules are already normalised — no re-validation.
-  // Only MAX_RULES applies here, not the heap floor: the rules in the file fitted RAM when the user added them.
-  // A short heap low (for example a TLS session) must not cut the list and stop saving until a restart.
-  char buf[1024];
-  std::string line;
-  auto flushLine = [&]() {
-    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-    if (!line.empty()) insert(line, false);
-    line.clear();
-  };
+  uint8_t buf[1024];
+  _line.clear();
+  _lineLong = false;
   while (!_full) {                               // at the limit: keep what fits, skip the rest
-    size_t n = f.read((uint8_t *)buf, sizeof(buf));
+    size_t n = f.read(buf, sizeof(buf));
     if (!n) break;
-    for (size_t i = 0; i < n; i++) {
-      if (buf[i] == '\n') flushLine();
-      else line += buf[i];
-    }
+    splitLines(buf, n, &RuleList::loadLine);
   }
-  flushLine();                                   // last line without \n
+  lastLine(&RuleList::loadLine);
   f.close();
   _truncated = _full;
   if (_full) Serial.printf("[RULES] %s: limit reached, loaded %u rules, saving disabled\n", _file, (unsigned)_set.size());

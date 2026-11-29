@@ -20,16 +20,16 @@ static void handleGuard() {
   p += cnt(AntiBypass::blockedDoh(), T(GD_DROPDOH));
   p += "</div><div class=cols>";
 
-  p += String("<section class=card><h3>") + T(GD_CARD) + "</h3>" + toggleRow(T(MENU_GUARD), on, "/bypass/toggle") +
+  p += card(T(GD_CARD)) + toggleRow(T(MENU_GUARD), on, "/bypass/toggle") +
        "<p class=hint>" + T(GD_INTRO) + "</p><ul class=hint><li>" + T(GD_LI53) + "</li><li>" + T(GD_LI853) +
        "</li><li>" + T(GD_LIDOH) + "</li><li>" + T(GD_LIFF) + "</li></ul><p class=hint>" + T(GD_OUTRO) + "</p></section>";
   flushPage(p);
 
-  p += String("<section class=card><h3>") + T(GD_STRICT_CARD) + "</h3>" + toggleRow(T(GD_DOH_IP), dip, "/bypass/ip") +
+  p += card(T(GD_STRICT_CARD)) + toggleRow(T(GD_DOH_IP), dip, "/bypass/ip") +
        "<p class=hint>" + T(GD_STRICT_TEXT) + "</p><p class=hint>" + T(GD_STRICT_WARN) + "</p></section>";
   flushPage(p);
 
-  p += String("<section class=card><h3>") + T(GD_ATTEMPTS) + "</h3>";
+  p += card(T(GD_ATTEMPTS));
   if (AntiBypass::logCount()) {
     const IPAddress &ap = Config::AP_IP;
     p += String("<div class=tw><table><tr><th>") + T(DNS_COL_WHEN) + "</th><th>" + T(DNS_COL_WHO) + "</th><th>" + T(GD_COL_TARGET) + "</th></tr>";
@@ -50,7 +50,7 @@ static void handleGuard() {
   flushPage(p);
 
   // ---- Editable DoH/DoT server list ----
-  p += String("<section class=card id=list><h3>") + T(GD_SERVERS) + " (" + String(bl.size()) + ")</h3>"
+  p += card((String(T(GD_SERVERS)) + " (" + bl.size() + ")").c_str(), " id=list") +
        "<form method=POST action='/bypass/add'><div class=row><input name=domains placeholder='dns.example.com'>"
        "<button>" + T(ADD) + "</button></div></form><p class=hint>" + T(GD_RULES_HINT) + "</p>";
   ruleTable(p, bl, "/bypass", "/bypass/del");
@@ -73,8 +73,6 @@ static void handleIpToggle() {
 static void handleAdd() { ruleAdd(dns.bypassList(), "/bypass"); }
 static void handleDel() { ruleDel(dns.bypassList(), "/bypass"); }
 static void handleExport() { ruleExport(dns.bypassList(), "DoH list", "p5-doh.txt"); }
-static void handleImport() { ruleImportUpload(dns.bypassList()); }
-static void handleImportDone() { ruleImportDone(dns.bypassList(), "/bypass"); }
 
 static void handleReset() {
   dns.bypassList().resetToDefaults();
@@ -88,7 +86,7 @@ void registerGuardPage() {
   route("/bypass/add",    HTTP_POST, handleAdd);
   route("/bypass/del",    HTTP_POST, handleDel);
   route("/bypass/export", HTTP_GET,  handleExport);
-  routeUpload("/bypass/import", handleImportDone, handleImport);
+  routeRuleImport("/bypass/import", dns.bypassList(), "/bypass");
   route("/bypass/reset",  HTTP_POST, handleReset);
 }
 

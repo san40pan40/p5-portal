@@ -42,11 +42,6 @@ static const char *rssiCls(bool sta, int rssi) { return sta ? rssiClass(rssi) : 
 static String rssiLabel(bool sta, int rssi) {
   return sta ? T(ST_ROUTER_SIGNAL) + String(" · ") + rssiText(rssi) : String(T(ST_ROUTER_SIGNAL));
 }
-static String blockedLabel() {
-  char buf[96];
-  snprintf(buf, sizeof(buf), T(ST_BLOCKED_FMT), (unsigned)pct(dns.statBlocked, dns.statTotal));
-  return buf;
-}
 static String freeRam() { return kb(ESP.getFreeHeap(), ESP.getHeapSize()); }
 
 static void handleRoot() {
@@ -78,7 +73,7 @@ static void handleRoot() {
   flushPage(p);
 
   // ---- Uplink (router) ----
-  p += String("<section class=card><h3>") + T(ST_ROUTER_CARD) + "</h3><table>";
+  p += card(T(ST_ROUTER_CARD)) + "<table>";
   if (!cfg.netCount) {
     p += row(T(ST_STATUS), tag(T(ST_NOT_CONFIGURED)));
     p += String("</table><p class=hint>") + T(ST_ROUTER_HINT) + "</p>";
@@ -110,7 +105,7 @@ static void handleRoot() {
   flushPage(p);
 
   // ---- Access point and clients ----
-  p += String("<section class=card><h3>") + T(ST_AP_CARD) + "</h3><table>";
+  p += card(T(ST_AP_CARD)) + "<table>";
   p += row(T(ST_NETWORK), "<b>" + esc(WiFi.softAPSSID()) + "</b>");
   p += row(T(ST_PANEL_ADDR), "http://" + WiFi.softAPIP().toString());
   p += row(T(ST_CHANNEL), String(WiFi.channel()) + (sta ? String(" <span class=mut>") + T(ST_SAME_AS_ROUTER) + "</span>" : String()));
@@ -145,7 +140,7 @@ static void handleRoot() {
   flushPage(p);
 
   // ---- System ----
-  p += String("<section class=card><h3>") + T(ST_SYSTEM) + "</h3><table>";
+  p += card(T(ST_SYSTEM)) + "<table>";
   p += row(T(ST_FREE_RAM), liveSpan("ram", freeRam()));
   p += row(T(ST_FREE_PSRAM), kb(ESP.getFreePsram(), ESP.getPsramSize()));
   p += row(T(ST_CHIP_TEMP), String(temperatureRead(), 1) + " °C");
@@ -170,7 +165,7 @@ static void handleApiStatus() {
   char j[600];
   snprintf(j, sizeof(j),
            "{\"hd\":[\"\",\"%s\"],\"ht\":\"%s\",\"cl\":%u,\"in\":[\"%s\",\"%s\"],\"inl\":\"%s\",\"rs\":[\"%s\",\"%s\"],"
-           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"ram\":\"%s\",\"ver\":\"" FW_VERSION "\"}",
+           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"ram\":\"%s\"}",
            hc, ht, (unsigned)WiFi.softAPgetStationNum(), inet ? T(ST_YES) : T(ST_NO), inetCls(inet),
            inetLabel(inet, n.ms).c_str(), rssiVal(sta, rssi).c_str(), rssiCls(sta, rssi), rssiLabel(sta, rssi).c_str(),
            fmtDur(Net::uptimeSec()).c_str(), (unsigned)dns.statTotal, (unsigned)dns.statBlocked, blockedLabel().c_str(),
@@ -179,8 +174,16 @@ static void handleApiStatus() {
   server.send(200, "application/json", j);
 }
 
-// GET /api/hist?set=sys|dns: chart history for app.js
-static void handleApiHist() { Metrics::sendHist(server.arg("set") == "dns"); }
+// GET /api/hist?set=sys|dns: chart history for app.js, streamed in chunks
+static void handleApiHist() {
+  server.sendHeader("Cache-Control", "no-store");
+  beginStream("application/json");
+  Metrics::writeHist(server.arg("set") == "dns", [](const char *b, size_t n) {
+    server.sendContent(b, n);
+    dns.loop();
+  });
+  endStream();
+}
 
 static void handleNetCheck() {
   Net::requestCheck();                           // the check task runs within ~1 s

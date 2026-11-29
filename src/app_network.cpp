@@ -38,8 +38,7 @@ static uint32_t s_roamWait   = 0;       // roam back-off (0 = none)
 static uint32_t s_roamFailAt = 0;       // millis() of the last fruitless roam scan
 static int      s_roamRssi   = 0;       // signal at that time
 static int8_t   s_pending    = -1;      // nets index to begin() once the old link is down
-static bool     s_pendingAp  = false;   // s_pendingSeen is valid (pin BSSID/channel)
-static Seen     s_pendingSeen;
+static Seen     s_pendingSeen;          // its AP to pin (BSSID/channel); empty ssid = let the driver choose
 static uint32_t s_pendingAt  = 0;
 
 static Seen     s_seen[MAX_SEEN];
@@ -119,15 +118,15 @@ static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t) {
   }
 }
 
-static int8_t knownIndex(const char *ssid) {
+int8_t knownIndex(const char *ssid) {
   for (uint8_t i = 0; i < settings.netCount; i++)
     if (settings.nets[i].ssid == ssid) return i;
   return -1;
 }
 
-static bool inScan(const String &ssid) {
+bool inScan(const char *ssid) {
   for (uint8_t k = 0; k < s_seenN; k++)
-    if (ssid == s_seen[k].ssid) return true;
+    if (!strcmp(ssid, s_seen[k].ssid)) return true;
   return false;
 }
 
@@ -172,8 +171,7 @@ static void connectTo(int8_t i, const Seen *ap) {
   if (WiFi.STA.connected()) {
     WiFi.disconnect(false, false, 0);  // async: DISCONNECTED arrives later
     s_pending = i;
-    s_pendingAp = ap != nullptr;
-    if (ap) s_pendingSeen = *ap;
+    s_pendingSeen = ap ? *ap : Seen();
     s_pendingAt = millis();
     return;
   }
@@ -191,7 +189,7 @@ static void pickAndConnect() {
   int8_t missing = -1;
   for (uint8_t j = 0; j < n; j++) {
     uint8_t i = (s_rr + j) % n;
-    if (!inScan(settings.nets[i].ssid)) { missing = i; break; }
+    if (!inScan(settings.nets[i].ssid.c_str())) { missing = i; break; }
   }
   const bool tryMissing = missing >= 0 && (s_cycle++ & 1);
   if (!tryMissing) {
@@ -326,7 +324,7 @@ void begin() {
   // 2) Home router. We do not wait here: onWifiEvent reports the connection.
   //    One known network: connect at once. Several: scan first, then join the strongest.
   if (s.netCount == 1) {
-    connectTo(0, nullptr);
+    pickAndConnect();
   } else if (hasNet) {
     s_attemptAt = millis();
     startScan();
@@ -351,7 +349,7 @@ void loop() {
     if (WiFi.STA.connected() && millis() - s_pendingAt < PENDING_MAX_MS) return;
     int8_t i = s_pending;
     s_pending = -1;
-    if (i < settings.netCount) beginNet(i, s_pendingAp ? &s_pendingSeen : nullptr);
+    if (i < settings.netCount) beginNet(i, s_pendingSeen.ssid[0] ? &s_pendingSeen : nullptr);
   }
 
   // A link (re)appeared or went away: roaming checks start from scratch
@@ -400,8 +398,8 @@ void loop() {
     // Safety net: if the router stays away, retry every 30 s (several networks: re-scan)
     s_attemptAt = millis();
     if (settings.netCount > 1) startScan();
-    else if (s_active != 0) connectTo(0, nullptr);
-    else WiFi.reconnect();
+    else if (s_active == 0) WiFi.reconnect();
+    else pickAndConnect();
   }
 }
 

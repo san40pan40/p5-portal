@@ -25,11 +25,22 @@ void registerConfigPage();
 // ---- Routing and access control ----
 // Every route goes through the same check: same-origin POST (CSRF) + panel password.
 void route(const char *uri, HTTPMethod method, void (*handler)());
-// File upload: `upload` receives the chunks (and must call accessOk() itself), `done` replies.
-void routeUpload(const char *uri, void (*done)(), void (*upload)());
+// File upload. The access check runs before the first chunk. If it fails, the file is ignored.
+// begin() can refuse the file (false): then data() and end() are not called for it.
+// end() closes an accepted file (aborted = the upload broke off). done() sends the reply.
+struct Upload {
+  virtual bool begin() = 0;
+  virtual void data(const uint8_t *buf, size_t len) = 0;
+  virtual void end(bool aborted) = 0;
+  virtual void done() = 0;
+};
+void routeUpload(const char *uri, Upload &u);   // u must stay valid (a static object)
 bool accessOk();              // the single access rule, without sending any response
 
 // ---- Page output ----
+// Chunked reply of unknown length: beginStream(), then server.sendContent()..., then endStream()
+void beginStream(const char *type, int code = 200);
+void endStream();
 // Streamed pages: beginPage() (HTTP header + frame), then build a card in a String and
 // flushPage() it (sent only if longer than `over`; also serves DNS meanwhile), endPage() closes.
 void beginPage(const char *title, const char *active, int code = 200, const char *extraHead = "");
@@ -43,11 +54,15 @@ void sendError(const String &msg, const char *back);
 String fetchErrText(const NetFetch::Status &st);   // why a NetFetch job failed (firmware or list)
 // Reply, then reboot. apSsid set: the AP name/password changed — tell the user to reconnect to it.
 void sendRestartPage(const char *heading, const String &apSsid = "");
+void redirect(const String &url);                          // 303 to url
 void redirectMsg(const char *url, const String &msg);      // 303 + green note on the next page
 void redirectBack(const char *def, const String &msg);     // to ?back= (our pages only) or def
 
 // ---- HTML pieces ----
-String esc(const String &s);                     // HTML-escape (domains come from the network)
+String esc(const char *s);                       // HTML-escape (domains come from the network)
+inline String esc(const String &s) { return esc(s.c_str()); }
+// Card start: <section class=card ATTRS><h3>title</h3>. The caller closes it with "</section>".
+String card(const char *title, const char *attrs = "");
 String urlEncode(const String &s);
 String postBtn(const char *action, const char *label, const char *cls = "", const char *name = nullptr,
                const String &val = "", const char *confirmText = nullptr);
@@ -59,6 +74,7 @@ String row(const String &k, const String &v);
 String liveSpan(const char *key, const String &v);     // <span data-k=key>v</span>
 String toggleRow(const char *title, bool on, const char *action);   // on/off switch form
 String saveAlert(const RuleList &l);
+String blockedLabel();                           // "blocked · N% of queries" (live key "bll")
 // History charts card (drawn by app.js from /api/hist?set=...): histStart, chart()..., "</div></section>".
 // keys = series of /api/hist (comma-separated), legend = series names split by '|' ("" = one series).
 // total: per-interval counters — the header shows the sum for the hour (Σ), not the last 10 s (often 0)
@@ -68,11 +84,10 @@ String chart(const char *keys, const char *title, const char *legend = "", bool 
 // ---- Shared actions ----
 void ruleAdd(RuleList &l, const char *page);
 void ruleDel(RuleList &l, const char *page);
-// Export: streamed text file, one rule per line. Import: routeUpload() pair — the upload part
-// parses the file chunk by chunk (merge, or replace with ?replace field), done() reports the counts.
+// Export: streamed text file, one rule per line. Import: an upload route that parses the file
+// chunk by chunk (merge, or replace with the "replace" field) and then reports the counts.
 void ruleExport(const RuleList &l, const char *name, const char *file);
-void ruleImportUpload(RuleList &l);
-void ruleImportDone(RuleList &l, const char *page);
+void routeRuleImport(const char *uri, RuleList &l, const char *page);
 String ruleIo(const char *page);                 // export link + import form (page = "/dns" or "/bypass")
 void finishToggle(const char *page, bool on, const char *onMsg, const char *offMsg);  // save + redirect
 

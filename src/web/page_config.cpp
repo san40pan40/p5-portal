@@ -14,7 +14,6 @@ using Config::settings;
 
 namespace Web {
 
-static String card(I18n::Str title) { return String("<section class=card><h3>") + I18n::t(title) + "</h3>"; }
 // Field: label text above its control (style.css .f)
 static String field(I18n::Str text, const String &control) {
   return String("<label class=f><span>") + I18n::t(text) + "</span>" + control + "</label>";
@@ -31,32 +30,19 @@ static String passInput(const char *name, const char *extra) {
 
 static const char IP_ATTR[] = " inputmode=decimal pattern='((25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1?\\d?\\d)'";
 
-static bool inRange(const String &ssid) {
-  uint8_t n;
-  const Net::Seen *s = Net::seen(n);
-  for (uint8_t k = 0; k < n; k++)
-    if (ssid == s[k].ssid) return true;
-  return false;
-}
-
-static int8_t knownIndex(const String &ssid) {
-  for (uint8_t i = 0; i < settings.netCount; i++)
-    if (settings.nets[i].ssid == ssid) return i;
-  return -1;
-}
 
 // Known networks table + add/edit form (?net=i edits, ?add=SSID pre-fills a new one) + nearby scan
 static void netsCard(String &b) {
   const Config::Settings &s = settings;
   const int8_t act = Net::activeNet();
-  b += card(I18n::CF_NETS_CARD) + "<div class=tw><table>";
+  b += card(T(CF_NETS_CARD)) + "<div class=tw><table>";
   if (!s.netCount) b += String("<tr><td class=mut>") + T(CF_NETS_NONE) + "</td></tr>";
   // One row per network: name + state tags, address below it, actions on the right
   for (uint8_t i = 0; i < s.netCount; i++) {
     const Config::KnownNet &n = s.nets[i];
     b += "<tr><td><b>" + esc(n.ssid) + "</b> ";
     if (i == act && Net::staConnected()) b += tag(T(CF_NET_CONNECTED), "ok") + " ";
-    if (inRange(n.ssid)) b += tag(T(CF_NET_IN_RANGE));
+    if (Net::inScan(n.ssid.c_str())) b += tag(T(CF_NET_IN_RANGE));
     b += "<br><small class=mut>" + (n.st.on ? n.st.ip.toString() : String(T(CF_NET_DHCP))) + "</small></td>"
          "<td class=a><a class='btn gh s' href='/config?net=" + String(i) + "#nf'>" +
          T(CF_NET_EDIT) + "</a> <form class=i method=POST action='/net/del' data-confirm='" + esc(T(CF_NET_DEL_CONFIRM)) +
@@ -86,7 +72,7 @@ static void netsCard(String &b) {
         shown++;
         b += "<tr><td>" + esc(a.ssid) + "</td><td class='" + rssiClass(a.rssi) + "'>" + String(a.rssi) + " dBm</td><td>" +
              (a.open ? T(CF_SCAN_OPEN) : "&#128274;") + "</td><td class=a>" +
-             (knownIndex(a.ssid) >= 0 ? tag(T(CF_NET_KNOWN))
+             (Net::knownIndex(a.ssid) >= 0 ? tag(T(CF_NET_KNOWN))
                                       : String("<a class='btn gh s' href='/config?add=") + urlEncode(a.ssid) + "#nf'>" + T(CF_SCAN_ADD) + "</a>") +
              "</td></tr>";
         flushPage(b, 1000);
@@ -134,23 +120,25 @@ static void netsCard(String &b) {
 // NetFetch runs the HTTPS job in its own task; the page shows its status, app.js polls /api/update
 // while a job runs (#fw[data-r]) and reloads when it ends. #fwr (installed) is submitted by app.js.
 
-// Leading "v1.2.3" of a version; a suffix ("-dirty", "-3-gabc") is ignored.
-// false for anything without a tag ("4dc7444", "dev").
-static bool parseVer(const char *v, unsigned (&n)[3]) {
-  if (*v == 'v' || *v == 'V') v++;
+// Leading "v1.2.3" of a version as major * 1000000 + minor * 1000 + patch (the same as FW_VER_NUM);
+// a suffix ("-dirty", "-3-gabc") is ignored. 0 for anything without a tag ("4dc7444", "dev").
+static uint32_t parseVer(const char *v) {
+  unsigned n[3];
   int used = 0;
-  if (!isdigit((unsigned char)*v) || sscanf(v, "%u.%u.%u%n", &n[0], &n[1], &n[2], &used) != 3) return false;
-  return !v[used] || v[used] == '-' || v[used] == '+';
+  if (*v == 'v' || *v == 'V') v++;
+  if (!isdigit((unsigned char)*v) || sscanf(v, "%u.%u.%u%n", &n[0], &n[1], &n[2], &used) != 3) return 0;
+  if (v[used] && v[used] != '-' && v[used] != '+') return 0;
+  return n[0] * 1000000 + n[1] * 1000 + n[2];
 }
 
 // 1 = latest is newer, 0 = same, 2 = older, -1 = not comparable (install is offered anyway).
-// Same numbers but not the same text ("v0.2.0-4-gabc" or "-dirty" after the tag): this build is newer.
+// Same numbers: a pre-release build ("v0.3.0-rc1") is older than the release. A build after the tag
+// ("v0.2.0-4-gabc" or "-dirty") is newer. A plain release is the same.
 static int fwNewer(const char *latest) {
-  unsigned a[3], b[3];
-  if (!parseVer(latest, a) || !parseVer(FW_VERSION, b)) return -1;
-  for (int i = 0; i < 3; i++)
-    if (a[i] != b[i]) return a[i] > b[i] ? 1 : 2;
-  return strcmp(latest, FW_VERSION) ? 2 : 0;
+  const uint32_t a = parseVer(latest);
+  if (!a || !FW_VER_NUM) return -1;
+  if (a != FW_VER_NUM) return a > FW_VER_NUM ? 1 : 2;
+  return FW_IS_PRERELEASE ? 1 : FW_IS_RELEASE ? 0 : 2;
 }
 
 static NetFetch::Status s_fw;                    // the last firmware job (check / install); the NetFetch task writes it
@@ -185,8 +173,7 @@ static void fwBlock(String &b) {
 static void fwStart(NetFetch::Job job) {
   // Other refusals (low RAM...) are kept in the status and shown in the System card
   if (NetFetch::start(job, &s_fw) == NetFetch::E_BUSY) return sendError(T(FW_E_BUSY), "/config");
-  server.sendHeader("Location", "/config#sys", true);
-  server.send(303, "text/plain", "");
+  redirect("/config#sys");
 }
 static void handleFwCheck()   { fwStart(NetFetch::JOB_FW_CHECK); }
 static void handleFwInstall() { fwStart(NetFetch::JOB_FW_INSTALL); }
@@ -212,19 +199,19 @@ static void handleConfig() {
   netsCard(b);
   flushPage(b);
 
-  b += card(I18n::CF_AP_CARD) + "<form method=POST action='/save/ap'>" +
+  b += card(T(CF_AP_CARD)) + "<form method=POST action='/save/ap'>" +
        field(I18n::CF_AP_SSID, "<input name=ap_ssid minlength=1 maxlength=32 required value='" + esc(s.apSsid) + "'>") +
        field(I18n::CF_AP_PASS, passInput("ap_pass", " minlength=8")) + "<p class=hint>" + T(CF_SAVE_HINT) +
        "</p><div class=actions><button>" + T(CF_SAVE_BTN) + "</button></div></form></section>";
   flushPage(b);
-  b += card(I18n::CF_WEB_CARD) + "<form method=POST action='/save/web'><p class=hint>" + T(CF_LOGIN) + "<code>admin</code>" +
+  b += card(T(CF_WEB_CARD)) + "<form method=POST action='/save/web'><p class=hint>" + T(CF_LOGIN) + "<code>admin</code>" +
        T(CF_PASS_NOW) + (s.webPass.length() ? tag(T(CF_SET), "ok") : tag(T(CF_NOT_SET), "warn")) + "</p>" +
        field(I18n::CF_WEB_PASS, passInput("web_pass", "")) + checkbox("web_clear", false, T(CF_WEB_CLEAR)) +
        "<div class=actions><button>" + T(SAVE) + "</button></div></form></section>";
   flushPage(b);
 
   // System: firmware info, OTA (file upload form), reboot, password recovery
-  b += String("<section class=card id=sys><h3>") + T(CF_SYS_CARD) + "</h3><p class=hint>" + T(CF_OTA_BUILD) +
+  b += card(T(CF_SYS_CARD), " id=sys") + "<p class=hint>" + T(CF_OTA_BUILD) +
        "<b>" FW_VERSION "</b> (" __DATE__ ")" + T(CF_OTA_FREE) + String(ESP.getFreeSketchSpace() / 1024) + T(ST_KB) + ".</p>";
   fwBlock(b);
   b += String("<form method=POST action='/update' enctype='multipart/form-data' "
@@ -253,7 +240,7 @@ static void handleNetSave() {
   int i = si.length() ? si.toInt() : -1;
   if (si.length() && (i < 0 || i >= s.netCount || s.nets[i].ssid != server.arg("os")))
     return sendError(T(CF_NET_STALE), "/config");
-  const int dup = knownIndex(ssid);
+  const int dup = Net::knownIndex(ssid.c_str());
   // A known SSID added again: update only its password. The empty add form must not erase its static IP.
   const bool keepSt = i < 0 && dup >= 0;
   if (i < 0) i = dup;
@@ -299,8 +286,7 @@ static void handleNetDel() {
 
 static void handleNetScan() {
   Net::startScan();
-  server.sendHeader("Location", "/config?scan=1#scan", true);
-  server.send(303, "text/plain", "");
+  redirect("/config?scan=1#scan");
 }
 
 // ---------------------------------------------------------------- AP and panel password
@@ -327,51 +313,47 @@ static void handleSaveWeb() {
 }
 
 // ---------------------------------------------------------------- OTA
-// The file arrives in chunks (upload handler); then the normal handler sends the reply.
-// Access is checked BEFORE the first chunk is written, otherwise a foreign file could get flashed.
-static String s_otaError;
-static bool   s_otaAllowed = false;
-static bool   s_otaBegun = false;                 // THIS upload owns Update (the online fetch may use it too)
-
-static void handleUpdateUpload() {
-  HTTPUpload &u = server.upload();
-  if (u.status == UPLOAD_FILE_START) {
-    s_otaError = "";
-    s_otaBegun = false;
-    s_otaAllowed = accessOk();
-    if (!s_otaAllowed) return;
-    if (NetFetch::busy()) { s_otaError = T(FW_E_BUSY); return; }   // an online update may be writing
-    Serial.printf("[OTA] start: %s\n", u.filename.c_str());
-    Board::setLed(30, 0, 40);                     // purple: update in progress
-    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) s_otaError = Update.errorString();
-    else s_otaBegun = true;
-  } else if (!s_otaAllowed || s_otaError.length()) {
-    if (u.status == UPLOAD_FILE_ABORTED || u.status == UPLOAD_FILE_END) {
-      if (s_otaBegun) Update.abort();             // never touch Update owned by the online fetch
-      s_otaBegun = false;
-    }
-    return;                                       // rejected or already failed — ignore the rest
-  } else if (u.status == UPLOAD_FILE_WRITE) {
-    if (Update.write(u.buf, u.currentSize) != u.currentSize) s_otaError = Update.errorString();
-    dns.loop();                                   // keep DNS running during the upload
-  } else if (u.status == UPLOAD_FILE_END) {
-    // end(true): verify the image and mark the new partition as the boot partition
-    if (!Update.end(true)) s_otaError = Update.errorString();
-    else Serial.printf("[OTA] written %u bytes\n", (unsigned)u.totalSize);
-    s_otaBegun = false;
-  } else if (u.status == UPLOAD_FILE_ABORTED) {
-    Update.abort();
-    s_otaBegun = false;
-    s_otaError = T(OTA_ABORTED);
+// The file arrives in chunks (routeUpload), then done() sends the reply. begin() runs only after the
+// access check, so a foreign file can never get flashed. end() runs only if begin() started Update.
+struct OtaUpload : Upload {
+  String err;
+  bool led = false;                               // this upload set the purple LED (the online install may own it)
+  void ledOff() {
+    if (led) Board::setActivity(Board::IDLE);
+    led = false;
   }
-}
-
-static void handleUpdateDone() {                  // via routeUpload(): access already checked
-  Board::refreshLed();
-  if (s_otaError.length() || !Update.isFinished())
-    return sendError(T(OTA_FAIL) + (s_otaError.length() ? s_otaError : String(T(OTA_NO_FILE))) + T(OTA_OLD_RUNS), "/config");
-  sendRestartPage(T(OTA_OK));
-}
+  bool begin() override {
+    err = "";
+    if (NetFetch::busy()) { err = T(FW_E_BUSY); return false; }   // an online update may be writing
+    Serial.printf("[OTA] start: %s\n", server.upload().filename.c_str());
+    Board::setActivity(Board::UPDATE);
+    led = true;
+    if (Update.begin(UPDATE_SIZE_UNKNOWN)) return true;
+    err = Update.errorString();
+    ledOff();
+    return false;
+  }
+  void data(const uint8_t *buf, size_t len) override {
+    if (!err.length() && Update.write((uint8_t *)buf, len) != len) err = Update.errorString();
+  }
+  void end(bool aborted) override {
+    if (err.length()) Update.abort();             // a write failed
+    else if (aborted) { Update.abort(); err = T(OTA_ABORTED); }   // no done() follows an abort
+    // end(true): verify the image and mark the new partition as the boot partition
+    else if (!Update.end(true)) err = Update.errorString();
+    else Serial.printf("[OTA] written %u bytes\n", (unsigned)server.upload().totalSize);
+    if (aborted) ledOff();
+  }
+  void done() override {
+    ledOff();
+    const String e = err;
+    err = "";
+    if (e.length() || !Update.isFinished())
+      return sendError(T(OTA_FAIL) + (e.length() ? e : String(T(OTA_NO_FILE))) + T(OTA_OLD_RUNS), "/config");
+    sendRestartPage(T(OTA_OK));
+  }
+};
+static OtaUpload s_ota;
 
 void registerConfigPage() {
   route("/config",   HTTP_ANY,  handleConfig);
@@ -380,7 +362,7 @@ void registerConfigPage() {
   route("/net/scan", HTTP_POST, handleNetScan);
   route("/save/ap",  HTTP_POST, handleSaveAp);
   route("/save/web", HTTP_POST, handleSaveWeb);
-  routeUpload("/update", handleUpdateDone, handleUpdateUpload);
+  routeUpload("/update", s_ota);
   route("/fw/check",   HTTP_POST, handleFwCheck);
   route("/fw/install", HTTP_POST, handleFwInstall);
   route("/api/update", HTTP_GET,  handleApiUpdate);

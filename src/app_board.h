@@ -6,6 +6,7 @@
  *
  * LED colours: orange — starting, blue — no router, yellow — router but no internet,
  *              green — all good, purple — OTA update, blinking red — password reset.
+ * Only Board::loop() writes the LED. Other code sets an activity; the LED shows it.
  */
 #include <Arduino.h>
 
@@ -13,7 +14,8 @@ namespace Board {
 
 void begin();
 void loop();                                   // LED status + BOOT button
-void setLed(uint8_t r, uint8_t g, uint8_t b);  // manual colour; normal status resumes after refreshLed()
-void refreshLed();                             // repaint the status colour on the next loop()
+
+enum Activity : uint8_t { IDLE, UPDATE };      // UPDATE (purple) has priority over the status colour
+void setActivity(Activity a);                  // safe from any task
 
 }  // namespace Board

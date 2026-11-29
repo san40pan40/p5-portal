@@ -20,6 +20,8 @@ The release workflow copies the section of a version into the notes of its GitHu
 - The update check shows "older than this build" when the running firmware is newer than the latest release.
 - README: new text that describes the current features.
 - The board loads the preset blocklist in parts. DNS answers continue during the load.
+- The "blocked" tile on the DNS page shows the share of blocked queries and updates live.
+- A pre-release build (for example `v0.3.0-rc1`) now offers the final release as an update.
 - The development script is `scripts/dev.py` now. It replaces `scripts/dev.ps1` and operates on Windows and macOS. It has the same commands: `all`, `build`, `ota`, `check` and `usb`.
 
 ### Fixed

@@ -26,6 +26,7 @@ void dnsQuery(uint32_t clientIp, const char *blocked);
 int topBlocked(const TopDomain *out[10]);
 int topClients(const TopIp *out[10]);
 
-void sendHist(bool dns);                         // GET /api/hist body, streamed (oldest -> newest)
+// GET /api/hist body (oldest -> newest), given to `out` in chunks of about 1 KB
+void writeHist(bool dns, void (*out)(const char *, size_t));
 
 }  // namespace Metrics

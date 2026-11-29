@@ -37,6 +37,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: .github/workflows/release.yml   # no requirements file: the pip cache key follows this file
 
       - uses: actions/cache@v4
         with:
@@ -45,7 +47,7 @@ jobs:
           restore-keys: pio-${{ runner.os }}-
 
       - name: Install PlatformIO
-        run: pip install --upgrade platformio
+        run: pip install platformio==6.2.0   # same as the local build; change it here to upgrade
 
       - name: Release notes from CHANGELOG.md
         run: python scripts/release_notes.py "$TAG" > notes.md

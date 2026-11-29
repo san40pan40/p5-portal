@@ -43,22 +43,26 @@ public:
   void forEach(const std::function<void(const std::string &)> &f) const;   // every rule, any order
   bool remove(const String &rule);
   const std::string *match(const char *name, size_t len) const;   // matching rule or nullptr
-  // A page for display: rules containing q (empty = all), alphabetical,
-  // `limit` items from `offset`. `matched` = total matches.
+  // A page for display: rules containing q (empty = all), alphabetical, page number pg of
+  // `per` items. pg past the end moves to the last page. `matched` = total matches.
   // Only sorts up to the end of the requested page, not the whole list.
-  std::vector<const std::string *> page(const String &q, size_t offset, size_t limit, size_t &matched) const;
+  std::vector<const std::string *> page(const String &q, size_t &pg, size_t per, size_t &matched) const;
   size_t size() const { return _set.size(); }
   bool   lastSaveOk() const { return _saveOk; }   // false also when a truncated list refused to save
   bool   truncated() const { return _truncated; }  // load() hit the limit: saving is refused
 
 private:
-  static String normalize(String d);              // string -> rule; "" if invalid
-  static constexpr size_t IMPORT_LINE_MAX = 300;
-  void addLine(String line, int &added, int &skipped);
+  static bool normalize(const char *t, size_t n, std::string &out);   // token -> rule; false if invalid
+  static constexpr size_t LINE_CAP = 300;         // a longer line in a file is no rule
+  void addLine(const char *s, size_t n, int &added, int &skipped);
+  // Splits file bytes into lines (a line may span two chunks) and calls onLine for each one
+  void splitLines(const uint8_t *buf, size_t len, void (RuleList::*onLine)());
+  void lastLine(void (RuleList::*onLine)());      // the line without '\n' at the end of the file
+  void loadLine();
   void importLine();
   void clearRules();
   bool insert(const std::string &rule, bool heapFloor = true);   // into _set and, if needed, _wild
-  bool erase(const String &rule);
+  bool erase(const std::string &rule);
   bool save();
 
   const char        *_file;
@@ -67,9 +71,10 @@ private:
   bool               _saveOk = true;
   bool               _full = false;
   bool               _truncated = false;          // the file holds more than was loaded
-  bool               _impReplace = false, _impLong = false, _impFirst = false;
+  bool               _impReplace = false, _impFirst = false;
   int                _impAdded = 0, _impSkipped = 0;
-  std::string        _impLine;                    // import: the line split by a chunk boundary
+  std::string        _line;                       // splitLines(): the current line
+  bool               _lineLong = false;           // ...it was longer than LINE_CAP
   // unordered_set never moves its elements, so pointers to them stay valid
   std::unordered_set<std::string>  _set;
   std::vector<const std::string *> _wild;         // raw *suffix rules only

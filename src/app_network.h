@@ -54,6 +54,8 @@ const Seen *seen(uint8_t &n);     // last scan: strongest first, one entry per B
 uint32_t    scanAt();             // millis() of the last finished scan (0 = never)
 
 int8_t   activeNet();     // index in settings.nets of the uplink in use / being tried, -1 = none
+int8_t   knownIndex(const char *ssid);   // index in settings.nets of a known network, -1 = unknown
+bool     inScan(const char *ssid);       // the last scan saw this SSID
 // Call after settings.nets changed: re-index, drop a deleted uplink. force: the active entry
 // itself was edited (password / static IP) — reconnect to apply it.
 void     reselect(bool force = false);

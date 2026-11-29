@@ -107,26 +107,22 @@ static int32_t value(bool isDns, int k, int i) {
 }
 
 // {"iv":10,"n":count,"<key>":[oldest..newest],...}; the last element is "now".
-// Streamed in ~1 KB chunks from a stack buffer, so the reply never needs one big String.
-void sendHist(bool isDns) {
-  server.sendHeader("Cache-Control", "no-store");
-  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
-  server.send(200, "application/json", "");
+// Handed to `out` in ~1 KB chunks from a stack buffer, so the reply never needs one big String.
+void writeHist(bool isDns, void (*out)(const char *, size_t)) {
   char o[1100];
   int cnt = isDns ? dnsH.count() : sys.count();
   int n = snprintf(o, sizeof(o), "{\"iv\":%d,\"n\":%d", INTERVAL_S, cnt);
   for (int k = 0; k < 5 && SERIES[isDns][k]; k++) {
     n += snprintf(o + n, sizeof(o) - n, ",\"%s\":[", SERIES[isDns][k]);
     for (int i = cnt - 1; i >= 0; i--) {
-      if (n > 1000) { server.sendContent(o, n); n = 0; }
+      if (n > 1000) { out(o, n); n = 0; }
       int32_t v = value(isDns, k, i);
       n += snprintf(o + n, sizeof(o) - n, v == INT32_MIN ? "%snull" : "%s%d", i == cnt - 1 ? "" : ",", (int)v);
     }
     o[n++] = ']';
   }
   o[n++] = '}';
-  server.sendContent(o, n);
-  server.sendContent("");
+  out(o, n);
 }
 
 }  // namespace Metrics

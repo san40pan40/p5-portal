@@ -9,9 +9,10 @@ static const uint32_t RESET_HOLD = 5000;   // ms to hold BOOT for a password res
 // BOOT_PIN (GPIO0) is already defined by the framework (esp32-hal.h)
 
 static int s_ledState = -1;                // -1 = repaint on the next update
+static volatile Activity s_activity = IDLE;
 
-void setLed(uint8_t r, uint8_t g, uint8_t b) { rgbLedWrite(RGB_PIN, r, g, b); }
-void refreshLed() { s_ledState = -1; }
+static void setLed(uint8_t r, uint8_t g, uint8_t b) { rgbLedWrite(RGB_PIN, r, g, b); }
+void setActivity(Activity a) { s_activity = a; }
 
 void begin() {
   setLed(40, 20, 0);                       // orange: starting
@@ -22,12 +23,13 @@ static void updateLed() {
   static uint32_t last = 0;                // 10 updates per second is plenty
   if (millis() - last < 100) return;
   last = millis();
-  int state = !Net::staConnected() ? 0 : !Net::internetOk() ? 1 : 2;
+  int state = s_activity == UPDATE ? 3 : !Net::staConnected() ? 0 : !Net::internetOk() ? 1 : 2;
   if (state == s_ledState) return;         // do not rewrite the LED needlessly
   s_ledState = state;
   if (state == 0)      setLed(0, 0, 40);   // blue
   else if (state == 1) setLed(40, 30, 0);  // yellow
-  else                 setLed(0, 40, 0);   // green
+  else if (state == 2) setLed(0, 40, 0);   // green
+  else                 setLed(30, 0, 40);  // purple: update in progress
 }
 
 // Hold BOOT for 5 s WHILE RUNNING -> erase only the passwords (AP name/password, panel password).
@@ -36,7 +38,7 @@ static void updateLed() {
 static void passwordResetWatch() {
   static uint32_t pressedAt = 0;
   if (digitalRead(BOOT_PIN) == HIGH) {     // not pressed
-    if (pressedAt) { pressedAt = 0; refreshLed(); }   // released early — back to the status colour
+    if (pressedAt) { pressedAt = 0; s_ledState = -1; }   // released early: back to the status colour
     return;
   }
   if (!pressedAt) pressedAt = millis();

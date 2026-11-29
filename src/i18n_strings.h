@@ -118,7 +118,6 @@ X(ST_CHECK_STARTED,  "Internet check started — the result appears in a few sec
 // ---- DNS filter page ----
 X(DNS_NO_ROUTER,     "No router connection: allowed queries have nowhere to go.")
 X(DNS_QUERIES,       "DNS queries")
-X(DNS_BLOCKED_FMT,   "blocked · %u%%")
 X(DNS_FORWARDED,     "forwarded upstream")
 X(DNS_FAILED,        "unanswered / errors")
 X(DNS_RULES,         "rules in the list")
