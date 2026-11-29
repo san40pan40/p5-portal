@@ -25,6 +25,9 @@ The release workflow copies the section of a version into the notes of its GitHu
 - Negative answers from the board contain an SOA record, so clients keep them in the cache for 60 seconds.
 - Answers from the board repeat the EDNS0 record of the query. An ANY query for a blocked or local name gets a short answer (RFC 8482).
 
+### Fixed
+- The board no longer counts a late answer as spoofed when it arrives just after the other server already answered the same query.
+
 ### Security
 - DNS queries to the upstream go out from 4 random source ports. Each port changes every 60 seconds.
 - The board accepts an upstream answer only if the socket, server, port, ID and question match the query. It drops all other answers.

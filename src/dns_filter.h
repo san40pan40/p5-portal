@@ -99,7 +99,9 @@ private:
   enum State : uint8_t { FREE, WAIT1, WAIT2 };    // WAIT1: only srv1 asked; WAIT2: both asked (or no srv2)
   struct Pending {                                // a query waiting for the upstream answer
     State     state = FREE;
-    uint8_t   bad = 0;                            // bit 0: srv1, bit 1: srv2 answered SERVFAIL or REFUSED
+    // bit 0: srv1, bit 1: srv2 answered SERVFAIL or REFUSED
+    // bit 2: srv1 was actually sent the query, bit 3: srv2 was actually sent the query
+    uint8_t   bad = 0;
     uint16_t  newId = 0, origId = 0;
     IPAddress ip;                                 // client
     uint16_t  port = 0;
@@ -115,6 +117,17 @@ private:
     uint16_t  qEnd = 0;                           // end of the question: the slot always holds it (for SERVFAIL)
   };
   static const int MAX_PENDING = 64;              // queries come from the AP and the home network
+  // A slot just freed: a late reply that still matches one is a normal race (the other server
+  // answered first), not spoofing. Kept for FREED_VALID_MS after release().
+  static const int FREED_N = 12;
+  struct Freed {
+    int       fd = -1;
+    uint16_t  id = 0;
+    uint64_t  h48 = 0;
+    uint16_t  qtype = 0, qclass = 0;
+    IPAddress srv1, srv2;                         // only the server(s) actually asked; 0 = not asked
+    uint32_t  freedMs = 0;
+  };
   struct Ask {                                    // the parsed client query, for forward()
     IPAddress ip;
     uint16_t  port, qtype, qclass;
@@ -144,6 +157,8 @@ private:
   bool allowedSource(IPAddress ip) const;         // AP subnet or home subnet
   int  clientSlot(uint32_t ip, uint32_t now);     // -1 = over the rate limit or no free slot
   void release(Pending &p);
+  // True if (fd, from, id, qkey) matches a slot freed within FREED_VALID_MS
+  bool freedMatch(int fd, IPAddress from, uint16_t id, uint64_t h48, uint16_t qtype, uint16_t qclass) const;
   uint8_t *raw(const Pending &p) { return _raw + (&p - _pend) * RAW_MAX; }
   bool sendUp(Pending &p, IPAddress srv, const uint8_t *b, int len);   // false = not sent
   void escalate(Pending &p);                      // asks srv2; SERVFAIL if that is not possible
@@ -153,6 +168,7 @@ private:
   bool cacheAnswer(uint64_t h48, uint16_t qtype, uint8_t cf, int qEnd, IPAddress ip, uint16_t port, bool stale);
   void cacheStore(const Pending &p, int len);
   void cacheFlush();
+  void cacheSweep(uint32_t now);                  // frees entries past life + MAX_STALE_S (serve-stale cap)
   void primaryMiss(uint32_t now);
   void primaryAnswered();
   void sendTo(const uint8_t *b, int len, IPAddress ip, uint16_t port);
@@ -173,7 +189,9 @@ private:
   int       _fdUp[UP_SOCKS] = {-1, -1, -1, -1};   // upstream sockets; a random one per query
   uint16_t  _portUp[UP_SOCKS] = {};
   int       _fdDrain = -1;                        // the last rotated-out socket: gets late answers for 3 s
-  uint32_t  _drainMs = 0, _rotMs = 0, _rotLogMs = 0, _spoofLogMs = 0;
+  uint32_t  _drainMs = 0, _rotMs = 0, _rotLogMs = 0, _spoofLogMs = 0, _sweepMs = 0;
+  Freed     _freed[FREED_N];                      // ring of recently-freed slots, oldest overwritten first
+  uint8_t   _freedNext = 0;
   uint8_t   _rotNext = 0;
   uint8_t   _missRun = 0;                         // WAIT1 timeouts of the primary in a row (one per second)
   uint32_t  _missMs = 0;                          // when the last miss counted

@@ -49,6 +49,9 @@ static const uint32_t POS_MIN = 30, POS_MAX = 86400;   // cache life of a positi
 static const uint32_t NEG_MIN = 30, NEG_MAX = 300;     // cache life of NXDOMAIN / NODATA (s)
 static const uint32_t FAIL_LIFE = 5;            // cache life of an upstream SERVFAIL (s)
 static const uint32_t STALE_TTL = 30;           // TTL cap of an expired answer sent after both servers failed
+static const uint32_t MAX_STALE_S = 86400;      // a stale cache entry older than life + this is never served
+static const uint32_t SWEEP_MS = 60000;         // how often old cache entries are swept out
+static const uint32_t FREED_VALID_MS = 2000;    // a late reply for a slot freed this recently is not spoofing
 static const uint32_t LOCAL_TTL = 60;           // TTL of our own records and SOA MINIMUM (negative cache time)
 // Largest UDP answer we ask the upstream for. 1232 is the "DNS Flag Day 2020" value:
 // such a packet always fits into a single Wi-Fi frame.
@@ -237,6 +240,11 @@ void DnsFilter::run() {
       _primDown = false;
       cacheFlush();
     }
+    // Signed, same reason as _rotMs above: now | 1 can be 1 ms ahead of now.
+    if (!_sweepMs || (int32_t)(now - _sweepMs) >= (int32_t)SWEEP_MS) {
+      _sweepMs = now | 1;
+      cacheSweep(now);
+    }
 
     // Wait for a packet, the next pending deadline or IDLE_WAIT_MS
     uint32_t wait = IDLE_WAIT_MS;
@@ -328,10 +336,34 @@ int DnsFilter::clientSlot(uint32_t ip, uint32_t now) {
   return slot;
 }
 
-// Frees a pending slot and the open-query count of its client
+// Frees a pending slot and the open-query count of its client.
+// Remembers it a short while: a reply that arrives just after is a normal race between the two
+// servers, not a forged packet (handleUpstreamReply checks this before counting a spoof).
 void DnsFilter::release(Pending &p) {
+  Freed &f = _freed[_freedNext];
+  _freedNext = (_freedNext + 1) % FREED_N;
+  f.fd      = p.fd;
+  f.id      = p.newId;
+  f.h48     = p.h48;
+  f.qtype   = p.qtype;
+  f.qclass  = p.qclass;
+  f.srv1    = (p.bad & 4) ? p.srv1 : IPAddress();   // only the server(s) actually asked
+  f.srv2    = (p.bad & 8) ? p.srv2 : IPAddress();
+  f.freedMs = millis();
+
   p.state = FREE;
   if (p.cli >= 0 && _cli[p.cli].pend) _cli[p.cli].pend--;
+}
+
+// True if (fd, from, id, qkey) matches a slot freed within FREED_VALID_MS
+bool DnsFilter::freedMatch(int fd, IPAddress from, uint16_t id, uint64_t h48, uint16_t qtype, uint16_t qclass) const {
+  const uint32_t now = millis();
+  for (const Freed &f : _freed)
+    if (f.fd == fd && f.id == id && f.h48 == h48 && f.qtype == qtype && f.qclass == qclass &&
+        now - f.freedMs < FREED_VALID_MS &&
+        (((uint32_t)f.srv1 && from == f.srv1) || ((uint32_t)f.srv2 && from == f.srv2)))
+      return true;
+  return false;
 }
 
 // Sends the query b to srv. A socket closed by the rotation is replaced by a random one.
@@ -351,7 +383,7 @@ bool DnsFilter::sendUp(Pending &p, IPAddress srv, const uint8_t *b, int len) {
 // or gets SERVFAIL at once when the first server failed (bad bit 0).
 void DnsFilter::escalate(Pending &p) {
   p.state = WAIT2;
-  if ((uint32_t)p.srv2 && p.len && sendUp(p, p.srv2, raw(p), p.len)) statFallback++;
+  if ((uint32_t)p.srv2 && p.len && sendUp(p, p.srv2, raw(p), p.len)) { statFallback++; p.bad |= 8; }
   else if (p.bad & 1) fail(p);
 }
 
@@ -625,6 +657,7 @@ void DnsFilter::forward(int len, const Ask &a) {
   if (!p.len) p.state = WAIT2;                   // the slot cannot send it again: one server only
   if (sendUp(p, p.srv1, _buf, len)) {
     statForwarded++;
+    p.bad |= 4;
     return;
   }
   // Could not send (no route): the next step at once, so the client does not wait
@@ -633,17 +666,25 @@ void DnsFilter::forward(int len, const Ask &a) {
   escalate(p);
 }
 
-// Upstream answer: accept it only if it matches an open query in all points (socket, server
-// address and port 53, ID, the same question). Then restore the original ID and pass it on.
+// Upstream answer: accept it only if it matches an open query in all points (socket, the server
+// we actually asked, port 53, ID, the same question). Then restore the original ID and pass it on.
 void DnsFilter::handleUpstreamReply(int fd, int len, IPAddress from, uint16_t port) {
   Pending *p = len >= SIZEOF_DNS_HDR ? findPending(rd16(_buf)) : nullptr;
   int qEnd;
   uint64_t h48;
   uint16_t qtype, qclass;
+  // from == srv1/srv2 is not enough: the matching ASK bit proves we actually sent that server
+  // the query (escalate() can set WAIT2, or pick srv1, before a send to it ever succeeds).
   if (!p || fd != p->fd || port != DNS_SERVER_PORT || !(_buf[2] & DNS_FLAG1_RESPONSE) ||
-      !(from == p->srv1 || (p->state == WAIT2 && (uint32_t)p->srv2 && from == p->srv2)) ||
+      !((from == p->srv1 && (p->bad & 4)) || (from == p->srv2 && (p->bad & 8))) ||
       !DnsWire::questionKey(_buf, len, qEnd, h48, qtype, qclass) || h48 != p->h48 || qtype != p->qtype ||
       qclass != p->qclass) {
+    // A late answer for a slot freed moments ago (the other server just answered first): a normal
+    // race, not spoofing. Drop it quietly; anything else is a real unmatched or forged packet.
+    if (len >= SIZEOF_DNS_HDR && port == DNS_SERVER_PORT && (_buf[2] & DNS_FLAG1_RESPONSE) &&
+        DnsWire::questionKey(_buf, len, qEnd, h48, qtype, qclass) &&
+        freedMatch(fd, from, rd16(_buf), h48, qtype, qclass))
+      return;
     statSpoof++;                                 // a late, broken or forged answer: drop it
     const uint32_t now = millis();
     if (!_spoofLogMs || now - _spoofLogMs >= LOG_EVERY_MS) {
@@ -659,7 +700,7 @@ void DnsFilter::handleUpstreamReply(int fd, int len, IPAddress from, uint16_t po
   if ((rc == RC_SERVFAIL || rc == RC_REFUSED) && (uint32_t)p->srv2 && p->len) {
     p->bad |= from == p->srv1 ? 1 : 2;
     if (p->state == WAIT1) return escalate(*p);
-    if (p->bad != 3) return;
+    if ((p->bad & 3) != 3) return;               // bits 0+1 only: both servers answered bad
   }
   statUpMs += millis() - p->t0;
   statUpN++;
@@ -689,7 +730,9 @@ DnsFilter::CacheHdr *DnsFilter::cacheFind(uint64_t h48, uint16_t qtype, uint8_t 
     if (h->kind == K_FREE || h->hlo != (uint32_t)h48 || h->hhi != (uint16_t)(h48 >> 32) || h->qtype != qtype ||
         h->flags != cf)
       continue;
-    if (stale) return h->kind == K_POS ? h : nullptr;   // only real answers are sent stale
+    // Stale: only real answers, and not older than life + MAX_STALE_S (the sweep in run() frees
+    // such entries well before that age could wrap millis() and look fresh again).
+    if (stale) return h->kind == K_POS && now - h->storedMs < (h->life + MAX_STALE_S) * 1000u ? h : nullptr;
     return now - h->storedMs < h->life * 1000u ? h : nullptr;
   }
   return nullptr;
@@ -780,6 +823,20 @@ void DnsFilter::cacheFlush() {
   if (!_cache) return;
   for (int i = 0; i < CACHE_SETS * CACHE_WAYS; i++) ((CacheHdr *)(_cache + i * CACHE_SLOT))->kind = K_FREE;
   _cacheUsed = 0;
+}
+
+// Runs about once a minute: frees entries past their stale window (life + MAX_STALE_S) so none
+// can sit long enough for millis() to wrap and look fresh again, and so the cache does not keep
+// ancient entries once the upstream has been unreachable a long time.
+void DnsFilter::cacheSweep(uint32_t now) {
+  if (!_cache) return;
+  for (int i = 0; i < CACHE_SETS * CACHE_WAYS; i++) {
+    CacheHdr *h = (CacheHdr *)(_cache + i * CACHE_SLOT);
+    if (h->kind != K_FREE && now - h->storedMs >= (h->life + MAX_STALE_S) * 1000u) {
+      h->kind = K_FREE;
+      _cacheUsed--;
+    }
+  }
 }
 
 // ================================================================ log
