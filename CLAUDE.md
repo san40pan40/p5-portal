@@ -46,18 +46,23 @@ Without uv, `python scripts/dev.py ...` works the same (stdlib only).
 Board on the home LAN: `192.168.50.62` (override `--ip`); panel password via `--pass` or env `P5_PASS` (none now).
 pio: found at `~/.platformio/penv/Scripts/pio.exe` (Windows), `~/.platformio/penv/bin/pio` (macOS/Linux) or on PATH. Flash use ≈ 90% of the 1.5 MB app partition — watch it.
 
-## Code map (`src/`, ~2.5k lines)
+## Code map (`src/`, ~4.5k lines; read only the files a task needs)
 | File | What |
 |---|---|
 | `main.cpp` | `setup()`/`loop()` only; globals `server`, `dns` (declared in `app.h`) |
-| `app_config.*` | `Config::settings` (NVS ns "portal"), defaults, `save`, `resetPasswords`, static-IP validation |
-| `app_network.*` | `Net::` AP/STA start, NAPT, Wi-Fi events, internet check task (TCP 1.1.1.1:443) |
-| `app_board.*` | `Board::` LED colours, BOOT 5 s → reset passwords |
+| `app_config.*` | `Config::settings` (NVS ns "portal"), nets blob, defaults, `save`, static-IP check, preset-list flag |
+| `app_network.*` | `Net::` AP/STA, NAPT, Wi-Fi events, known networks, scan, roaming (`pickAndConnect`), internet check task |
+| `app_board.*` | `Board::` LED (`setActivity`, only `Board::loop` writes it), BOOT 5 s → reset passwords |
 | `dns_filter.*` | UDP:53 server, upstream forward, log `Ring<DnsLogEntry,60>`, stats, canary |
-| `rule_list.*` | `RuleList`: exact set + wildcard vector, suffix walk, LittleFS save (tmp+rename), `page()` |
+| `rule_list.*` | `RuleList`: exact set + wildcards, `splitLines`, import/export, LittleFS save; `fsReplace`/`fsFree` |
+| `preset_lists.*` | preset list `p5`: state machine, `index.json` reader, 48-bit hash table in PSRAM, `match()` |
+| `net_fetch.*` | `NetFetch::` HTTPS job task: release check, firmware install, GET to a file |
+| `metrics.*` | 10 s samples × 360, CPU load, top 10 tables, `writeHist` |
 | `anti_bypass.*` | Wi-Fi RX hook on AP: drop :53/:853 to foreign IPs, optional DoH-IP :443 |
-| `i18n*` | UI text table (English only): X-macro `X(ID, "text")` in `i18n_strings.h`, `T(ID)` |
-| `web/web.*` | shared HTML helpers (`sendPage`, `tile`, `row`, `postBtn`, `ruleTable`...), auth (`route`/`guarded`: Origin check + Basic auth admin) |
-| `web/page_*.cpp` | `/` status, `/dns` filter, `/bypass` guard, `/config` settings + `/update` OTA |
+| `i18n*` | UI text (English only): `X(ID, "text")` in `i18n_strings.h`, `T(ID)` |
+| `web/web.*` | HTML helpers (`beginPage`/`card`/`tile`/`row`/`postBtn`/`ruleTable`/`redirect`), `Web::Upload`, auth (`route`/`guarded`) |
+| `web/page_*.cpp` | `/` status, `/dns` filter, `/bypass` guard, `/config` settings + OTA + update check |
+| `web/style.css`, `web/app.js` | UI components and live updates; gzipped into `assets_gz.h` at build |
+| `scripts/` | `dev.py` (build/ota/check/usb/size), `build_lists.py`, `release_notes.py`, `version.py`, `embed_assets.py` |
 
 Adding a page: `page_x.cpp` with `registerXPage()` → declare in `web.h`, call in `Web::begin`, menu entry in `pageStart` (web.cpp).

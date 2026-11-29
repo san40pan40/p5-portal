@@ -5,7 +5,7 @@ model: sonnet
 tools: Read, Grep, Glob, Bash
 ---
 
-Review the change in P5 Portal (`git diff HEAD` plus `git diff @{upstream}...HEAD` if it exists). Read `CLAUDE.md` for context; open other files only to confirm a suspicion.
+Review the change in P5 Portal (`git diff HEAD` plus `git diff @{upstream}...HEAD` if it exists). Start with `git diff --stat`, then read the diff per file; open more context only around a suspect hunk. Read `CLAUDE.md` for context; open other files only to confirm a suspicion.
 
 Look for real defects only: crashes, memory/heap misuse on ESP32 (String churn in hot paths, stack size, blocking `loop()`), auth/CSRF gaps on new routes (every route must go through `route()`), NVS/LittleFS format breaks, missing `T()` strings (hard-coded UI text), loss of user settings on upgrade. No style nitpicks.
 
