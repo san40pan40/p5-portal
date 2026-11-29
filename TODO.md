@@ -35,7 +35,7 @@ Each batch lists its files. A later batch does not redo the work of an earlier b
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 
 ### Release v0.3.0
-- [x] README, CHANGELOG. [ ] Tag **v0.3.0** (the user pushes it or confirms it).
+- [x] README, CHANGELOG. [ ] Tag **v0.3.0** (the user pushes it or gives the OK).
 
 ### Batch 6. DNS engine
 Files: `dns_filter.*`, `main.cpp`, `rule_list.*` (locks), `preset_lists.*` (swap lock).
