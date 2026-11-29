@@ -12,12 +12,14 @@ The release workflow copies the section of a version into the notes of its GitHu
   - The board downloads the list from the `lists` release and keeps it in PSRAM.
   - The board checks for a new version of the list each day.
 - `CHANGELOG.md`. The release workflow uses it for the release notes.
+- Login switch for the web panel. The default login and password are admin / admin. The login is off by default.
 
 ### Changed
 - The panel is in English only. The panel has no language switch now. This makes the firmware 15 KB smaller.
 - During a daily update of the preset blocklist, the old list continues to block. If the download fails, the board tries again after 1 hour.
 - The DNS page shows the download progress of the preset blocklist without a manual reload.
 - The update check shows "older than this build" when the running firmware is newer than the latest release.
+- A password reset (BOOT button for 5 s) also turns the panel login off and sets admin / admin.
 - README: new text that describes the current features.
 - The board loads the preset blocklist in parts. DNS answers continue during the load.
 - The "blocked" tile on the DNS page shows the share of blocked queries and updates live.

@@ -9,6 +9,8 @@ namespace Config {
 
 const char *const DEFAULT_AP_SSID = "ESP32-Portal";
 const char *const DEFAULT_AP_PASS = "12345678";
+const char *const DEFAULT_WEB_USER = "admin";
+const char *const DEFAULT_WEB_PASS = "admin";
 
 const IPAddress AP_IP(192, 168, 4, 1);
 const IPAddress AP_MASK(255, 255, 255, 0);
@@ -24,6 +26,8 @@ static const char *K_AP_PASS    = "ap_pass";
 static const char *K_STA_SSID   = "sta_ssid";
 static const char *K_STA_PASS   = "sta_pass";
 static const char *K_WEB_PASS   = "web_pass";
+static const char *K_WEB_AUTH   = "web_auth";  // panel login on; no key = older firmware (empty web_pass = off)
+static const char *K_WEB_USER   = "web_user";
 static const char *K_ST_ON      = "st_on";
 static const char *K_ST_IP      = "st_ip";
 static const char *K_ST_MASK    = "st_mask";
@@ -156,7 +160,12 @@ void load() {
   prefs.begin(NS, true);
   s.apSsid  = prefs.getString(K_AP_SSID, DEFAULT_AP_SSID);
   s.apPass  = prefs.getString(K_AP_PASS, DEFAULT_AP_PASS);
-  s.webPass = prefs.getString(K_WEB_PASS, "");
+  // Panel login. Older firmware had no switch: a non-empty password meant "login on".
+  String wp = prefs.getString(K_WEB_PASS, "");
+  s.webAuth = prefs.isKey(K_WEB_AUTH) ? prefs.getBool(K_WEB_AUTH, false) : wp.length() > 0;
+  s.webUser = prefs.getString(K_WEB_USER, DEFAULT_WEB_USER);
+  s.webPass = wp.length() ? wp : String(DEFAULT_WEB_PASS);
+  if (!s.webUser.length()) s.webUser = DEFAULT_WEB_USER;
 
   // Uplink networks. Older firmware kept one network in sta_* / st_* keys: migrate it once.
   bool migrate = false;
@@ -223,6 +232,8 @@ void save() {
     prefs.putString(K_ST_MASK, any && n0.st.on ? n0.st.mask.toString() : String("255.255.255.0"));
     prefs.putString(K_ST_GW, any && n0.st.on ? n0.st.gw.toString() : String());
   }
+  prefs.putBool(K_WEB_AUTH, s.webAuth);
+  prefs.putString(K_WEB_USER, s.webUser);
   prefs.putString(K_WEB_PASS, s.webPass);
   prefs.putString(K_DNS_UP, dns.upstream().toString());
   prefs.putBool(K_DNS_ON, dns.enabled());
@@ -248,7 +259,9 @@ void resetPasswords() {
   prefs.begin(NS, false);
   prefs.remove(K_AP_SSID);   // next boot uses DEFAULT_AP_SSID / DEFAULT_AP_PASS
   prefs.remove(K_AP_PASS);
-  prefs.remove(K_WEB_PASS);  // panel without a password
+  prefs.putBool(K_WEB_AUTH, false);   // panel login off, default login and password
+  prefs.putString(K_WEB_USER, DEFAULT_WEB_USER);
+  prefs.putString(K_WEB_PASS, DEFAULT_WEB_PASS);
   prefs.end();
 }
 

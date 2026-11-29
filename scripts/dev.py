@@ -5,7 +5,7 @@
 # ///
 # Builds the firmware, sends it to the board over Wi-Fi (OTA) and does a smoke test.
 # The script prints only the important lines, so the logs stay short.
-#   uv run scripts/dev.py [all|build|ota|check|usb|size] [--ip 192.168.50.62] [--pass <panel password>]
+#   uv run scripts/dev.py [all|build|ota|check|usb|size] [--ip 192.168.50.62] [--pass <panel password>] [--user admin]
 # "all" is the default. It does build, then ota, then check.
 # The panel password comes from --pass or from the environment variable P5_PASS.
 # Exit code 1: a step failed.
@@ -298,12 +298,13 @@ def main():
     ap.add_argument("--ip", default="192.168.50.62", help="board address (default 192.168.50.62)")
     ap.add_argument("--pass", dest="password", default=os.environ.get("P5_PASS", ""),
                     help="panel password (default: env P5_PASS)")
+    ap.add_argument("--user", default="admin", help="panel login, used with --pass (default admin)")
     ap.add_argument("--port", default="", help="usb: serial port (default: auto)")
     ap.add_argument("--dry-run", action="store_true", help="usb: print the pio command, do not run it")
     a = ap.parse_args()
     ip = a.ip
     if a.password:
-        auth = "Basic " + base64.b64encode(f"admin:{a.password}".encode()).decode()
+        auth = "Basic " + base64.b64encode(f"{a.user}:{a.password}".encode()).decode()
     if a.cmd == "build":
         cmd_build()
     elif a.cmd == "ota":

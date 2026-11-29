@@ -204,10 +204,12 @@ static void handleConfig() {
        field(I18n::CF_AP_PASS, passInput("ap_pass", " minlength=8")) + "<p class=hint>" + T(CF_SAVE_HINT) +
        "</p><div class=actions><button>" + T(CF_SAVE_BTN) + "</button></div></form></section>";
   flushPage(b);
-  b += card(T(CF_WEB_CARD)) + "<form method=POST action='/save/web'><p class=hint>" + T(CF_LOGIN) + "<code>admin</code>" +
-       T(CF_PASS_NOW) + (s.webPass.length() ? tag(T(CF_SET), "ok") : tag(T(CF_NOT_SET), "warn")) + "</p>" +
-       field(I18n::CF_WEB_PASS, passInput("web_pass", "")) + checkbox("web_clear", false, T(CF_WEB_CLEAR)) +
-       "<div class=actions><button>" + T(SAVE) + "</button></div></form></section>";
+  b += card(T(CF_WEB_CARD), " id=web") + toggleRow(T(CF_WEB_AUTH), s.webAuth, "/save/web/auth") + "<p class=hint>" +
+       T(CF_LOGIN_NOW) + "<code>" + esc(s.webUser) + "</code> " +
+       (s.webAuth ? tag(T(ON_LOWER), "ok") : tag(T(OFF_LOWER), "warn")) + "</p><form method=POST action='/save/web'>" +
+       field(I18n::CF_WEB_USER, "<input name=web_user minlength=1 maxlength=32 required value='" + esc(s.webUser) + "'>") +
+       field(I18n::CF_WEB_PASS, passInput("web_pass", "")) + "<p class=hint>" + T(CF_WEB_HINT) +
+       "</p><div class=actions><button>" + T(SAVE) + "</button></div></form></section>";
   flushPage(b);
 
   // System: firmware info, OTA (file upload form), reboot, password recovery
@@ -303,11 +305,21 @@ static void handleSaveAp() {
   sendRestartPage(T(CF_SAVED), changed ? ssid : String());
 }
 
+// Login and password. An empty password keeps the current one. A ':' cannot be in a Basic Auth login.
 static void handleSaveWeb() {
   Config::Settings &s = settings;
-  String pass = server.arg("web_pass");
-  if (server.hasArg("web_clear")) s.webPass = "";
-  else if (pass.length()) s.webPass = pass;
+  String user = server.arg("web_user"), pass = server.arg("web_pass");
+  if (!user.length() || user.length() > 32 || user.indexOf(':') >= 0 || pass.length() > 64)
+    return sendError(T(CF_ERR_WEB), "/config#web");
+  s.webUser = user;
+  if (pass.length()) s.webPass = pass;
+  Config::save();
+  redirectMsg("/config", T(CF_SAVED));
+}
+
+// Login switch. After "on" the browser asks for the login on the next page.
+static void handleWebAuth() {
+  settings.webAuth = !settings.webAuth;
   Config::save();
   redirectMsg("/config", T(CF_SAVED));
 }
@@ -362,6 +374,7 @@ void registerConfigPage() {
   route("/net/scan", HTTP_POST, handleNetScan);
   route("/save/ap",  HTTP_POST, handleSaveAp);
   route("/save/web", HTTP_POST, handleSaveWeb);
+  route("/save/web/auth", HTTP_POST, handleWebAuth);
   routeUpload("/update", s_ota);
   route("/fw/check",   HTTP_POST, handleFwCheck);
   route("/fw/install", HTTP_POST, handleFwInstall);

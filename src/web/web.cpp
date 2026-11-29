@@ -37,10 +37,10 @@ static bool sameOrigin() {
   return host.equalsIgnoreCase(server.hostHeader());
 }
 
-// Panel password (HTTP Basic Auth, login "admin"). An empty password means open access.
+// Panel login (HTTP Basic Auth). The check runs only when the login switch is on.
 static bool credsOk() {
-  const String &pass = Config::settings.webPass;
-  return !pass.length() || server.authenticate("admin", pass.c_str());
+  const Config::Settings &s = Config::settings;
+  return !s.webAuth || server.authenticate(s.webUser.c_str(), s.webPass.c_str());
 }
 
 bool accessOk() { return sameOrigin() && credsOk(); }
@@ -131,6 +131,7 @@ void beginPage(const char *title, const char *active, int code, const char *extr
     h += "</a>";
   }
   h += "</nav></header><main>";
+  if (!Config::settings.webAuth) h += String("<div class=alert>") + T(WEB_OPEN_WARN) + "</div>";   // open panel
   if (server.hasArg("msg")) h += "<div class=note>" + esc(server.arg("msg")) + "</div>";   // result of the last action
   server.sendContent(h);
 }

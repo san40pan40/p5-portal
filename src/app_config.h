@@ -12,6 +12,8 @@ namespace Config {
 // Factory defaults (first boot and after a password reset)
 extern const char *const DEFAULT_AP_SSID;
 extern const char *const DEFAULT_AP_PASS;
+extern const char *const DEFAULT_WEB_USER;   // "admin"
+extern const char *const DEFAULT_WEB_PASS;   // "admin"
 
 // Our own access point network
 extern const IPAddress AP_IP;       // 192.168.4.1 — also the panel and DNS address for AP clients
@@ -35,7 +37,8 @@ struct Settings {
   String   apSsid, apPass;    // our access point
   KnownNet nets[MAX_NETS];    // uplink networks; netCount == 0 = do not connect
   uint8_t  netCount = 0;
-  String   webPass;           // web panel password (login "admin"); empty = no password
+  bool     webAuth = false;   // web panel asks for a login (HTTP Basic Auth)
+  String   webUser, webPass;  // panel login and password (never empty)
 };
 
 extern Settings settings;
@@ -43,7 +46,7 @@ extern Settings settings;
 void load();          // read settings from NVS (invalid values fall back to defaults)
 void loadDns();       // apply DNS / anti-bypass settings — call after dns.begin()
 void save();          // write everything (including DNS state) to NVS
-void resetPasswords();// erase only AP name/password and panel password
+void resetPasswords();// AP name/password to defaults, panel login off and admin / admin
 bool presetListOn();   // the preset list "p5" is on (NVS "bl")
 void setPresetListOn(bool on);
 
