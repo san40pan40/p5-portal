@@ -19,7 +19,10 @@ static volatile uint32_t s_staDrops      = 0;
 static volatile bool     s_planned       = false;   // the next disconnect is ours (roam / list change)
 
 // ---- Uplink selection and the scan cache. Touched only from loop() / web handlers (one task) ----
-static constexpr uint32_t RETRY_MS   = 30000;   // disconnected: re-scan / retry period
+// Disconnected: waits between retries (re-scan / join), in seconds. A connection resets the step.
+// The first retry after a drop comes at once. Long waits keep the AP channel stable for clients.
+static const uint16_t     RETRY_S[]  = {30, 30, 60, 120, 300};
+static constexpr uint8_t  RETRY_LAST = sizeof(RETRY_S) / sizeof(RETRY_S[0]) - 1;
 static constexpr uint32_t ROAM_MS    = 30000;   // connected: signal check period
 static constexpr uint32_t HOLD_MS    = 120000;  // no roaming this soon after a switch
 static constexpr int      ROAM_WEAK  = -75;     // dBm: below this, look for a better AP
@@ -28,10 +31,12 @@ static constexpr uint32_t ROAM_BACKOFF_MIN = 300000;   // a fruitless roam scan:
 static constexpr uint32_t ROAM_BACKOFF_MAX = 900000;   // ...doubling up to 15 min
 static constexpr int      ROAM_RESET_DB    = 5;        // RSSI moved this much: back-off reset
 static constexpr uint32_t PENDING_MAX_MS   = 2000;     // waiting for our disconnect before begin()
+static constexpr uint32_t SCAN_CH_MS       = 120;      // active scan time per channel: short AP hiccups
 
 static int8_t   s_active     = -1;      // settings.nets index in use / being tried
 static char     s_activeSsid[33] = "";  // its SSID, to find it again after the list changes
 static uint32_t s_attemptAt  = 0;       // millis() of the last connect attempt
+static uint8_t  s_retry      = 0;       // RETRY_S step of the next retry
 static uint32_t s_switchAt   = 0;       // millis() of the last switch made while connected
 static uint8_t  s_rr         = 0;       // round-robin cursor over nets missing from the scan
 static uint8_t  s_cycle      = 0;       // pick cycles since the last connection
@@ -283,7 +288,7 @@ bool startScan() {
   // connected). The finished scan picks a network again.
   if (!s_staConnected && settings.netCount && (WiFi.getMode() & WIFI_MODE_STA))
     WiFi.disconnect(false, false, 0);
-  if (WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING) {
+  if (WiFi.scanNetworks(true, false, false, SCAN_CH_MS) == WIFI_SCAN_RUNNING) {
     s_scanning = true;
     return true;
   }
@@ -306,7 +311,8 @@ void reselect(bool force) {
   s_active = idx;
   s_rr = 0;
   s_cycle = 0;
-  if (idx < 0) s_attemptAt = millis() - RETRY_MS - 1;   // pick a network on the next loop()
+  s_retry = 0;
+  if (idx < 0) s_attemptAt = millis() - RETRY_S[0] * 1000UL - 1;   // pick a network on the next loop()
   else if (force) {
     // connectTo() drops the old link first (WiFi.begin() with the same SSID/password would keep it)
     LOGI("net", "\"%s\" changed — reconnecting", s_activeSsid);
@@ -323,18 +329,22 @@ void begin() {
 
   WiFi.onEvent(onWifiEvent);
   WiFi.persistent(false);                          // we keep our own config; no NVS write on each roam
+  WiFi.setAutoReconnect(false);                    // loop() retries with its own back-off (RETRY_S)
   WiFi.mode(hasNet ? WIFI_AP_STA : WIFI_AP);
   WiFi.setSleep(false);                            // no modem sleep: lower latency for AP clients
 
   // 1) Our access point. If it fails with the stored settings, fall back to the factory
   //    defaults for this boot only (nothing is written to NVS).
-  if (!WiFi.softAP(s.apSsid.c_str(), s.apPass.c_str())) {
+  const char *apName = s.apSsid.c_str();
+  if (!WiFi.softAP(apName, s.apPass.c_str(), 1, 0, Config::AP_MAX_CLIENTS)) {
     LOGW("net", "AP failed with stored settings — starting with factory defaults");
-    WiFi.softAP(Config::DEFAULT_AP_SSID, Config::DEFAULT_AP_PASS);
+    apName = Config::DEFAULT_AP_SSID;
+    WiFi.softAP(apName, Config::DEFAULT_AP_PASS, 1, 0, Config::AP_MAX_CLIENTS);
   }
   // DHCP gives clients gateway AND DNS = AP_IP, i.e. this board
   WiFi.softAPConfig(Config::AP_IP, Config::AP_IP, Config::AP_MASK, Config::DHCP_START, Config::AP_IP);
-  LOGI("net", "AP SSID=\"%s\"  IP=%s", WiFi.softAPSSID().c_str(), WiFi.softAPIP().toString().c_str());
+  // softAPSSID() is empty until the AP start event arrives: log the name we gave
+  LOGI("net", "AP SSID=\"%s\"  IP=%s", apName, WiFi.softAPIP().toString().c_str());
 
   // 2) Home router. We do not wait here: onWifiEvent reports the connection.
   //    One known network: connect at once. Several: scan first, then join the strongest.
@@ -372,6 +382,7 @@ void loop() {
   if (s_staConnected != wasConnected) {
     wasConnected = s_staConnected;
     s_roamWait = 0;
+    if (s_staConnected) s_retry = 0;
   }
 
   // A scan (ours or the web UI's) finished: fill the cache, then pick / roam on it.
@@ -409,9 +420,11 @@ void loop() {
           (!s_roamWait || millis() - s_roamFailAt >= s_roamWait))
         startScan();
     }
-  } else if (millis() - s_attemptAt > RETRY_MS) {
-    // Safety net: if the router stays away, retry every 30 s (several networks: re-scan)
+  } else if (millis() - s_attemptAt > RETRY_S[s_retry] * 1000UL) {
+    // The router stays away: retry with a growing wait (several networks: re-scan first)
     s_attemptAt = millis();
+    if (s_retry < RETRY_LAST) s_retry++;
+    LOGI("net", "uplink retry, next in %u s", (unsigned)RETRY_S[s_retry]);
     if (settings.netCount > 1) startScan();
     else if (s_active == 0) WiFi.reconnect();
     else pickAndConnect();

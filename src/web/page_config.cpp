@@ -197,7 +197,11 @@ static bool fwBlock(String &b) {
   return offer;
 }
 
+// A new image waits for its check (main.cpp): IDF refuses an update until then
+static String verifyText(uint32_t s) { return T(FW_VERIFYING) + String(s) + T(FW_VERIFYING_S); }
+
 static void fwStart(NetFetch::Job job) {
+  if (uint32_t w = verifyWaitSec()) return sendError(verifyText(w), "/config");
   // Other refusals (low RAM...) are kept in the status and shown in the System card
   const NetFetch::Err e = NetFetch::start(job, &s_fw);
   if (e == NetFetch::E_BUSY)   return sendError(T(FW_E_BUSY), "/config");
@@ -375,6 +379,7 @@ static void handleWebAuth() {
 // access check, so a foreign file can never get flashed. end() runs only if begin() started Update.
 struct OtaUpload : Upload {
   String err;
+  bool wait = false;                              // refused: the running image is not checked yet
   bool led = false;                               // this upload set the purple LED (the online install may own it)
   void ledOff() {
     if (led) Board::setActivity(Board::IDLE);
@@ -382,6 +387,8 @@ struct OtaUpload : Upload {
   }
   bool begin() override {
     err = "";
+    if (uint32_t w = verifyWaitSec()) { err = verifyText(w); wait = true; return false; }
+    wait = false;
     if (NetFetch::busy()) { err = T(FW_E_BUSY); return false; }   // an online update may be writing
     LOGI("ota", "start: %s", server.upload().filename.c_str());
     Board::setActivity(Board::UPDATE);
@@ -411,6 +418,7 @@ struct OtaUpload : Upload {
     ledOff();
     const String e = err;
     err = "";
+    if (wait) { wait = false; return sendError(e, "/config"); }
     if (e.length() || !Update.isFinished())
       return sendError(T(OTA_FAIL) + (e.length() ? e : String(T(OTA_NO_FILE))) + T(OTA_OLD_RUNS), "/config");
     sendRestartPage(T(OTA_OK));

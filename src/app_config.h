@@ -19,6 +19,7 @@ extern const char *const DEFAULT_WEB_PASS;   // "admin"
 extern const IPAddress AP_IP;       // 192.168.4.1 — also the panel and DNS address for AP clients
 extern const IPAddress AP_MASK;
 extern const IPAddress DHCP_START;
+constexpr uint8_t AP_MAX_CLIENTS = 8;   // the DHCP server has 8 leases
 
 // Fixed address in the router's network, so the router can use the board as its DNS server
 struct StaticIp {

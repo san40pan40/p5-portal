@@ -172,14 +172,15 @@ void routeUpload(const char *uri, Upload &h) {
   server.on(uri, HTTP_POST, [&h]() { if (allowed()) h.done(); }, [&h]() {
     static bool on = false;                      // the current file was accepted
     HTTPUpload &u = server.upload();
+    dns.loop();                                  // keep DNS running during the upload, also a refused one
+    feedWdt();                                   // a slow client can take longer than the loop watchdog
     if (u.status == UPLOAD_FILE_START) {
       on = accessOk() && h.begin();
     } else if (!on) {
       return;                                    // refused: ignore the rest of the file
     } else if (u.status == UPLOAD_FILE_WRITE) {
       h.data(u.buf, u.currentSize);
-      dns.loop();                                // keep DNS and the LED running during the upload
-      Board::loop();
+      Board::loop();                             // keep the LED running during the upload
     } else if (u.status == UPLOAD_FILE_END || u.status == UPLOAD_FILE_ABORTED) {
       on = false;
       h.end(u.status == UPLOAD_FILE_ABORTED);
@@ -226,7 +227,7 @@ void beginPage(const char *title, const char *active, int code, const char *extr
   h += txt;
   h += "</span><span class=chip>";
   h += T(HDR_CLIENTS);
-  h += "<span data-k=cl>" + String(WiFi.softAPgetStationNum()) + "</span></span>";
+  h += "<span data-k=cl>" + String(WiFi.softAPgetStationNum()) + "/" + String(Config::AP_MAX_CLIENTS) + "</span></span>";
   h += "</div><nav>";
 
   static const struct { const char *path; I18n::Str label; } MENU[] = {
@@ -253,6 +254,7 @@ void flushPage(String &p, size_t over) {
   server.sendContent(p);
   p = "";                                        // keeps the buffer for the next card
   dns.loop();                                    // keep answering DNS while the page is generated
+  feedWdt();                                     // long pages and exports to a slow client
 }
 
 void endPage(String &p) {
@@ -302,6 +304,7 @@ void sendRestartPage(const char *heading, const String &apSsid) {
   b += String("<p id=rs>") + T(RESTART_TEXT) + "</p></section>";
   sendPage(T(RESTART_TITLE), "", b, 200, "<meta http-equiv=refresh content='12;url=/'>");
   delay(800);
+  confirmNow();                                  // marks the RUNNING image only, never a new OTA image
   ESP.restart();
 }
 

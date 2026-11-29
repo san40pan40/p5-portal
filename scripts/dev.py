@@ -170,8 +170,14 @@ def cmd_ota():
     boundary = f"----p5dev{random.randrange(1 << 48):x}"
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"fw\"; filename=\"firmware.bin\"\r\n"
             "Content-Type: application/octet-stream\r\n\r\n").encode() + fw + f"\r\n--{boundary}--\r\n".encode()
-    _, _, resp = request("/update", body, {"Content-Type": f"multipart/form-data; boundary={boundary}"}, 120)
-    txt = resp.decode("utf-8", "replace")
+    # The board refuses updates for 60 s after a new firmware starts, and while a list download runs: retry.
+    for _ in range(18):
+        _, _, resp = request("/update", body, {"Content-Type": f"multipart/form-data; boundary={boundary}"}, 120)
+        txt = resp.decode("utf-8", "replace")
+        if "still being checked" not in txt and "still running" not in txt:
+            break
+        out("board is busy (firmware check or download), retry in 5 s")
+        time.sleep(5)
     if "url=/'" not in txt:   # only the restart page has this redirect
         txt = re.sub(r"<style[\s\S]*?</style>", "", txt)
         txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", txt)).strip()

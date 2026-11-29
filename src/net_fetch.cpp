@@ -31,7 +31,7 @@ static void finish(State st, Err e = E_NONE, int code = 0, const char *detail = 
   s->err  = e;
   s->code = code;
   strlcpy(s->detail, detail, sizeof(s->detail));
-  s->state = st;
+  s->state.store(st, std::memory_order_release);   // last: the reader then sees the fields above
   if (st == FAILED) LOGW("ota", "job %u failed: err %u code %d %s", s->job, e, code, detail);
 }
 

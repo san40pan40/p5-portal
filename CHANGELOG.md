@@ -19,6 +19,9 @@ The release workflow copies the section of a version into the notes of its GitHu
   - The board checks for a new version of the list each day.
 - `CHANGELOG.md`. The release workflow uses it for the release notes.
 - Login switch for the web panel. The default login and password are admin / admin. The login is off by default.
+- Loop watchdog. If the main loop stops for 30 seconds, the board restarts. The log then shows "task watchdog".
+- Firmware rollback. A new firmware must run for 60 seconds with the access point and DNS on. If the board restarts before that, it starts the previous firmware again. The status page then shows "rolled back" as the restart reason.
+- Status page, System card: the largest free block and the lowest free RAM since boot.
 
 ### Changed
 - Status tags show their text in upper case, centred on the coloured background.
@@ -27,6 +30,9 @@ The release workflow copies the section of a version into the notes of its GitHu
 - All pages follow one set of UI rules: one page width, one primary button per card, pager below the list, rare actions in closed sections.
 - Charts: constant scales with good / weak / bad bands, the current value with its unit and a status word, a grid with time labels, a value on hover or tap. CPU shows the busier core. DNS shows bars per minute.
 - Switches: one style on all pages. The switch alone shows the state, with no on/off text next to it.
+- The access point accepts 8 clients (before: 4). The status page shows the clients as "3/8".
+- Uplink lost: the board tries again after 30, 60, 120 and then every 300 seconds. Fewer scans keep the access point channel stable for clients.
+- Network scans use 120 ms for each channel, so clients see shorter pauses.
 - The preset blocklist never blocks github.com or githubusercontent.com, so firmware and list updates always work. The list build stops when the domain count changes by more than 50 %.
 - The panel is in English only. The panel has no language switch now. This makes the firmware 15 KB smaller.
 - During a daily update of the preset blocklist, the old list continues to block. If the download fails, the board tries again after 1 hour.

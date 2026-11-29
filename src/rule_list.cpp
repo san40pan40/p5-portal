@@ -1,5 +1,6 @@
 #include "rule_list.h"
 #include "log.h"
+#include "app.h"            // feedWdt()
 #include <LittleFS.h>
 #include <algorithm>
 
@@ -249,7 +250,9 @@ bool RuleList::save() {
   File f = LittleFS.open(tmp, "w");
   if (!f) return _saveOk = false;
   bool ok = true;
+  size_t n = 0;
   for (auto &s : _set) {                         // order in the file does not matter
+    if (!(++n & 511)) feedWdt();                 // a full flash makes writes slow
     if (f.write((const uint8_t *)s.data(), s.size()) != s.size() || f.write('\n') != 1) {
       ok = false;
       break;

@@ -50,7 +50,7 @@ bool DnsFilter::loadLists() { return _block.load() & _bypass.load(); }   // `&`,
 void DnsFilter::begin(IPAddress apIp, IPAddress apMask) {
   _apIp   = apIp;
   _apMask = apMask;
-  _srv.begin(DNS_SERVER_PORT);               // all interfaces: AP + router network
+  _listening = _srv.begin(DNS_SERVER_PORT);  // all interfaces: AP + router network
   _up.begin(UPSTREAM_LOCAL_PORT);            // source port for upstream queries
 }
 

@@ -10,6 +10,7 @@
  * The caller owns the Status record of its job and reads it; texts for errors live in the web layer (i18n).
  */
 #include <Arduino.h>
+#include <atomic>
 
 namespace NetFetch {
 
@@ -36,14 +37,30 @@ enum Err : uint8_t {
 
 constexpr size_t MIN_HEAP = 60 * 1024;   // TLS needs ~45-55 KB of internal RAM in one piece
 
+// The fetch task writes the fields and then stores `state` (release). A reader loads `state` first
+// (acquire, also in a copy): the other fields are then final when state != RUNNING.
 struct Status {
   Job     job      = JOB_NONE;
-  State   state    = IDLE;
+  std::atomic<State> state{IDLE};
   Err     err      = E_NONE;
   uint8_t progress = 0;        // install / GET: 0..100
   int     code     = 0;        // see Err
   char    latest[40] = "";     // check: latest release tag, "" = no releases yet
   char    detail[48] = "";
+
+  Status() = default;
+  Status(const Status &o) { *this = o; }
+  Status &operator=(const Status &o) {
+    const State st = o.state.load(std::memory_order_acquire);
+    job = o.job;
+    err = o.err;
+    progress = o.progress;
+    code = o.code;
+    memcpy(latest, o.latest, sizeof(latest));
+    memcpy(detail, o.detail, sizeof(detail));
+    state.store(st, std::memory_order_release);
+    return *this;
+  }
 };
 
 // Starts a job. Returns E_NONE (started) or the reason. On E_BUSY and E_NO_TAG nothing changes; on the other errors

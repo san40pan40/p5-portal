@@ -28,7 +28,8 @@ void forEach(uint32_t from, uint32_t to, LineFn f, void *ctx);
 void clear();
 
 const char *resetText();       // reason of the last restart, for the UI
-bool resetBad();               // the last restart was a crash: panic, watchdog or brownout
+bool resetBad();               // the last restart was a crash: panic, watchdog, brownout or rollback
+void noteRollback();           // the bootloader started the previous image: resetText() then says so
 
 }  // namespace Log
 

@@ -3,6 +3,7 @@
 #include <esp_log.h>
 #include <esp_rom_crc.h>
 #include <esp_system.h>
+#include <esp_task_wdt.h>
 #include "i18n.h"
 
 namespace Log {
@@ -33,6 +34,7 @@ static IRAM_ATTR uint32_t panicCrc() { return esp_rom_crc32_le(0, (const uint8_t
 static esp_reset_reason_t s_reason;
 static vprintf_like_t s_idfOut;         // the original IDF log output (console)
 static void onPanic(arduino_panic_info_t *info, void *);
+static volatile bool s_twdt;            // the task watchdog fired: the panic that follows is its abort()
 
 // Copies a line into the ring. rtc: also into the RTC tail. Caller holds no lock.
 static void append(const char *b, size_t n, bool rtc) {
@@ -176,13 +178,18 @@ void clear() {
   portEXIT_CRITICAL(&s_mux);
 }
 
+static bool s_rolledBack;
+
+void noteRollback() { s_rolledBack = true; }
+
 const char *resetText() {
+  if (s_rolledBack) return T(RST_ROLLBACK);
   switch (s_reason) {
     case ESP_RST_POWERON:  return T(RST_POWER);
     case ESP_RST_SW:       return T(RST_SW);
     case ESP_RST_PANIC:    return T(RST_PANIC);
+    case ESP_RST_TASK_WDT: return T(RST_TASK_WDT);
     case ESP_RST_INT_WDT:
-    case ESP_RST_TASK_WDT:
     case ESP_RST_WDT:      return T(RST_WDT);
     case ESP_RST_BROWNOUT: return T(RST_BROWNOUT);
     case ESP_RST_EXT:      return T(RST_PIN);
@@ -192,7 +199,7 @@ const char *resetText() {
 }
 
 bool resetBad() {
-  return s_reason == ESP_RST_PANIC || s_reason == ESP_RST_INT_WDT || s_reason == ESP_RST_TASK_WDT ||
+  return s_rolledBack || s_reason == ESP_RST_PANIC || s_reason == ESP_RST_INT_WDT || s_reason == ESP_RST_TASK_WDT ||
          s_reason == ESP_RST_WDT || s_reason == ESP_RST_BROWNOUT;
 }
 
@@ -254,10 +261,15 @@ static void IRAM_ATTR onPanic(arduino_panic_info_t *info, void *) {
   for (int i = 0; i < 8; i++) r.bt[i] = i < (int)info->backtrace_len ? info->backtrace[i] : 0;
   r.pc = (uint32_t)info->pc;
   size_t n = 0;
-  for (const char *s = info->reason; s && *s && n < sizeof(r.why) - 1; s++) r.why[n++] = *s;
+  // A task watchdog panic only says "abort() was called": use a clear reason
+  const char *why = s_twdt ? "task watchdog" : info->reason;
+  for (const char *s = why; s && *s && n < sizeof(r.why) - 1; s++) r.why[n++] = *s;
   while (n < sizeof(r.why)) r.why[n++] = 0;
   r.pcrc = panicCrc();
   r.pmagic = RTC_MAGIC;
 }
 
 }  // namespace Log
+
+// The task watchdog ISR calls this hook before its abort(). Only set a flag here: no log, no lock.
+extern "C" void IRAM_ATTR esp_task_wdt_isr_user_handler(void) { Log::s_twdt = true; }

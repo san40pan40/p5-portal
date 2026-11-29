@@ -4,6 +4,7 @@
 #include <LittleFS.h>
 #include <esp_wifi.h>
 #include <esp_netif.h>
+#include <esp_heap_caps.h>
 #include "app_config.h"
 #include "app_network.h"
 #include "anti_bypass.h"
@@ -44,6 +45,7 @@ static String rssiLabel(bool sta, int rssi) {
   return sta ? T(ST_ROUTER_SIGNAL) + String(" · ") + rssiText(rssi) : String(T(ST_ROUTER_SIGNAL));
 }
 static String freeRam() { return kb(ESP.getFreeHeap(), ESP.getHeapSize()); }
+static String clients() { return String(WiFi.softAPgetStationNum()) + "/" + String(Config::AP_MAX_CLIENTS); }
 
 static void handleRoot() {
   const Config::Settings &cfg = Config::settings;
@@ -60,7 +62,7 @@ static void handleRoot() {
   p += "<div class=tiles>";
   p += tile(inetVal(inet, n.ms), inetLabel(inet), inetCls(inet), "in", "inl");
   p += tile(rssiVal(sta, rssi), rssiLabel(sta, rssi), rssiCls(sta, rssi), "rs", "rsl");
-  p += tile(String(WiFi.softAPgetStationNum()), T(ST_AP_CLIENTS), "", "cl");
+  p += tile(clients(), T(ST_AP_CLIENTS), "", "cl");
   p += tile(String(dns.statBlocked), blockedLabel(), "", "bl", "bll");
   p += tile(fmtDur(Net::uptimeSec()), T(ST_UPTIME), "", "up");
   p += "</div>";
@@ -144,6 +146,9 @@ static void handleRoot() {
   // ---- System ----
   p += card(T(ST_SYSTEM)) + "<table>";
   p += row(T(ST_FREE_RAM), liveSpan("ram", freeRam()));
+  // TLS needs one large block: a small largest block with enough free RAM means fragmentation
+  p += row(T(ST_LARGEST_BLOCK), String(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024) + T(ST_KB));
+  p += row(T(ST_MIN_FREE_RAM), String(ESP.getMinFreeHeap() / 1024) + T(ST_KB));
   p += row(T(ST_FREE_PSRAM), kb(ESP.getFreePsram(), ESP.getPsramSize()));
   p += row(T(ST_CHIP_TEMP), String(temperatureRead(), 1) + " °C");
   p += row(T(ST_FLASH), fsUsage());
@@ -168,9 +173,9 @@ static void handleApiStatus() {
   const char *hc, *ht = hdrState(hc);
   char j[600];
   snprintf(j, sizeof(j),
-           "{\"hd\":[\"\",\"%s\"],\"ht\":\"%s\",\"cl\":%u,\"in\":[\"%s\",\"%s\"],\"inl\":\"%s\",\"rs\":[\"%s\",\"%s\"],"
+           "{\"hd\":[\"\",\"%s\"],\"ht\":\"%s\",\"cl\":\"%s\",\"in\":[\"%s\",\"%s\"],\"inl\":\"%s\",\"rs\":[\"%s\",\"%s\"],"
            "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"ram\":\"%s\"}",
-           hc, ht, (unsigned)WiFi.softAPgetStationNum(), inetVal(inet, n.ms).c_str(), inetCls(inet),
+           hc, ht, clients().c_str(), inetVal(inet, n.ms).c_str(), inetCls(inet),
            inetLabel(inet), rssiVal(sta, rssi).c_str(), rssiCls(sta, rssi), rssiLabel(sta, rssi).c_str(),
            fmtDur(Net::uptimeSec()).c_str(), (unsigned)dns.statTotal, (unsigned)dns.statBlocked, blockedLabel().c_str(),
            (unsigned)dns.statForwarded, (unsigned)dns.statFailed, freeRam().c_str());
@@ -185,6 +190,7 @@ static void handleApiHist() {
   Metrics::writeHist(server.arg("set") == "dns", [](const char *b, size_t n) {
     server.sendContent(b, n);
     dns.loop();
+    feedWdt();
   });
   endStream();
 }

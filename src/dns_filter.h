@@ -47,6 +47,7 @@ public:
   // The bypass list and canary only apply while the Guard is on (AntiBypass::enabled())
   void setEnabled(bool e)    { _enabled = e; }
   bool enabled() const       { return _enabled; }
+  bool listening() const     { return _listening; }
   // Board and router addresses in the home network: they can never be the upstream (loop).
   // Returns true if the current upstream had to be reset to the default.
   bool setStaAddrs(IPAddress self, IPAddress gateway);
@@ -85,6 +86,7 @@ private:
   IPAddress _apIp, _apMask, _staSelf, _staGw;
   IPAddress _upstream = defaultUpstream();
   bool      _enabled = true;
+  bool      _listening = false;               // the port 53 socket is bound
   uint8_t   _buf[1500];
   Pending   _pend[MAX_PENDING];
   RuleList  _block, _bypass;

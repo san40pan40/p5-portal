@@ -21,6 +21,8 @@ Flash budget: the app partition is 1.5 MB. The firmware now uses 88.9 %. Stop an
   DNS log without `String`, Guard hook on AP start, `dev.py size`.
 - [x] Batch 1, UI consistency: settings redesign (networks list, scan, Change password), one switch pattern.
   UI rules in CLAUDE.md, audit fixes on all pages, readable charts.
+- [x] Batch 4, robustness: loop watchdog 30 s, OTA rollback with a 60 s check, 8 AP clients.
+  Own reconnect back-off, 120 ms scan per channel, heap numbers on the status page.
 - [x] Batch 3, panel and update security: Host must be an IP address, frame and type headers, login lockout per IP.
   The online installation uses the checked tag. The board installs only an image with the P5 marker.
 - [x] Batch 2, logging: `log.*` ring in PSRAM with a crash tail in RTC RAM, `/log` page, restart reason, panic PC and backtrace, `dev.py log` (`-f`, `--decode`).
@@ -32,16 +34,8 @@ Work in batches. One batch = one coder run (or a few, in order), one review, one
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 
-### Batch 4. System robustness
-Files: `main.cpp`, `app_network.cpp`, `metrics.*`, `net_fetch.*`, `web/page_status.cpp`.
-- [ ] Loop watchdog: 30 s (`esp_task_wdt_reconfigure` + `enableLoopWDT()`).
-- [ ] OTA rollback: `verifyRollbackLater()` returns true. Mark the image valid after 60 s with the AP up and the web server answering.
-- [ ] AP client limit 4 → 8 (user decision). The DHCP server has 8 leases. Show "x/8 clients".
-- [ ] Uplink lost: own reconnect backoff 30 → 60 → 120 → 300 s (`setAutoReconnect(false)`). AP clients then keep a stable channel.
-- [ ] Roam scan: 120 ms per channel.
-- [ ] Metrics: largest free internal block and minimum free heap.
-- [ ] `NetFetch::Status.state` as `std::atomic` (the download task writes it, `loop()` reads it).
-- [ ] Then: README, CHANGELOG, ask the user, tag **v0.3.0**.
+### Release v0.3.0
+- [ ] README, CHANGELOG, ask the user, tag **v0.3.0**.
 
 ### Batch 5. Tests (no CI yet)
 Files: new `tests/`, new `test/`, new pure headers, `scripts/build_lists.py`. Do it before batch 6: the DNS engine then has tests.
@@ -107,6 +101,7 @@ Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
 - [ ] Workflows: pin the actions by SHA, set `permissions` per job. Pin the pioarduino platform release in `platformio.ini` (not `stable`).
 
 ## Ideas / known gaps
+- A client that sends a request body very slowly holds the web server (single thread). Add a time limit for one upload in `routeUpload`.
 - Log: IDF warnings need a core built with `CONFIG_LOG_MAXIMUM_LEVEL` = Warning (now Error). Run-time log level setting (`loglv`).
 - Remote syslog over UDP (RFC 5424) for long tests on a PC.
 - Save flash: the page handlers are 7–9 KB each (`dev.py size`). printf and scanf take about 40 KB.

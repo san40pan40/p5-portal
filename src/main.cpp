@@ -15,6 +15,9 @@
 #include <Arduino.h>
 #include "log.h"
 #include <LittleFS.h>
+#include <WiFi.h>
+#include <esp_ota_ops.h>
+#include <esp_task_wdt.h>
 #include "app.h"
 #include "app_config.h"
 #include "app_network.h"
@@ -28,10 +31,74 @@
 WebServer server(80);
 DnsFilter dns;
 
+// Loop watchdog: a loop() pass that takes longer than this restarts the board (panic)
+static constexpr uint32_t WDT_MS = 30000;
+// A new OTA image must run this long with the AP and DNS up before it becomes valid
+static constexpr uint32_t VERIFY_S = 60;
+
+extern TaskHandle_t loopTaskHandle;      // Arduino core
+extern bool loopTaskWDTEnabled;
+
+void feedWdt() {
+  if (loopTaskWDTEnabled && xTaskGetCurrentTaskHandle() == loopTaskHandle) esp_task_wdt_reset();
+}
+
+// ---- OTA rollback ----
+// The core must not mark a new image valid at boot: confirmImage() does it after VERIFY_S.
+// If the board restarts before that, the bootloader starts the previous image again.
+extern "C" bool verifyRollbackLater() { return true; }
+
+static constexpr uint32_t PEND_MAGIC = 0x50355256;
+static RTC_NOINIT_ATTR uint32_t s_pendMagic, s_pendAddr;   // the image that waited for verify at the last boot
+static bool s_pendVerify = false;
+
+static void checkImage() {
+  const esp_partition_t *run = esp_ota_get_running_partition();
+  const esp_partition_t *bad = esp_ota_get_last_invalid_partition();
+  esp_ota_img_states_t st;
+  s_pendVerify = esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
+  // The last boot ran an unverified image, and now the other partition runs: the bootloader rolled back
+  if (s_pendMagic == PEND_MAGIC && bad && bad->address == s_pendAddr && run->address != s_pendAddr) {
+    LOGW("sys", "rollback: image in %s failed, running %s again", bad->label, run->label);
+    Log::noteRollback();
+  }
+  s_pendMagic = s_pendVerify ? PEND_MAGIC : 0;
+  s_pendAddr = run->address;
+  if (s_pendVerify) LOGI("sys", "rollback: image in %s pending verify", run->label);
+}
+
+uint32_t verifyWaitSec() {
+  if (!s_pendVerify) return 0;
+  const uint32_t up = Net::uptimeSec();
+  return up < VERIFY_S ? VERIFY_S - up : 1;    // past VERIFY_S: AP or DNS not up yet
+}
+
+// Marks the running image valid when the AP and DNS run. Returns false when it is still pending.
+static bool markValid(const char *why) {
+  if (!s_pendVerify) return true;
+  if (!WiFi.AP.started() || !dns.listening()) return false;
+  s_pendVerify = false;
+  s_pendMagic = 0;
+  if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) LOGI("sys", "rollback: image marked valid%s", why);
+  else LOGE("sys", "rollback: could not mark the image valid");
+  return true;
+}
+
+// A planned restart means the firmware runs: without this, the bootloader would roll it back
+bool confirmNow() { return markValid(" (planned restart)"); }
+
+static void confirmImage() {
+  if (s_pendVerify && Net::uptimeSec() >= VERIFY_S) markValid("");
+}
+
 void setup() {
   Serial.begin(115200);
   delay(300);
   Log::begin();                             // first: the boot line and the previous run tail
+  // The core starts the task watchdog with 5 s for the idle task of CPU0. Give the loop 30 s.
+  const esp_task_wdt_config_t wdt = {WDT_MS, 1 << 0, true};
+  if (esp_task_wdt_reconfigure(&wdt) != ESP_OK) LOGE("sys", "watchdog setup failed");
+  checkImage();
   Board::begin();
   Config::load();
   LOGI("sys", "firmware marker %s", NetFetch::P5_FW_MAGIC);
@@ -52,6 +119,7 @@ void setup() {
                 (unsigned)dns.bypassList().size(), dns.upstream().toString().c_str());
 
   Web::begin();
+  enableLoopWDT();                          // from now on loop() must finish each pass in 30 s
 }
 
 void loop() {
@@ -63,5 +131,6 @@ void loop() {
   Metrics::loop();                          // chart samples every 10 s
   Log::loop();                              // hourly heap and stack marks
   PresetLists::loop();                      // list downloads + swap (never during a DNS lookup)
+  confirmImage();                           // a new OTA image: mark it valid after 60 s
   delay(1);                                 // yield the CPU to other tasks (Wi-Fi, netcheck)
 }

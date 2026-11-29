@@ -88,6 +88,7 @@ static Err load(const char *p, bool verifyOnly = false) {
     if (f.read(d, k) != k) e = E_BAD_FILE;
     c = esp_rom_crc32_le(c, d, k);                    // same as zlib.crc32 of the payload
     if (s_live) dns.loop();
+    feedWdt();                                        // a big list takes several seconds
   }
   f.close();
   if (e == E_NONE && c != crc) e = E_BAD_FILE;

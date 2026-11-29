@@ -2,6 +2,7 @@
 #include "log.h"
 #include "app_config.h"
 #include "app_network.h"
+#include "app.h"                // confirmNow()
 
 namespace Board {
 
@@ -50,6 +51,7 @@ static void passwordResetWatch() {
     Config::resetPasswords();
     setLed(40, 0, 0);
     delay(1000);
+    confirmNow();
     ESP.restart();
   }
 }
