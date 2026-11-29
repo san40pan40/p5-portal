@@ -7,8 +7,8 @@
 
 namespace Web {
 
-// Top-10 card: header row of the table, or a hint while there is no data yet
-static void topStart(String &p, const char *title, int n, const char *c1, const char *c2, const char *c3) {
+// Top-10 card: header row of the table (name, count, %, action), or a hint while there is no data yet
+static void topStart(String &p, const char *title, int n, const char *c1, const char *c2) {
   p += card(title);
   if (!n) {
     p += "<p class=hint>";
@@ -18,11 +18,18 @@ static void topStart(String &p, const char *title, int n, const char *c1, const 
   }
   p += "<div class=tw><table><tr><th>";
   p += c1;
-  p += "</th><th>";
+  p += "</th><th class=n>";
   p += c2;
-  p += "</th><th>";
-  p += c3;
-  p += "</th></tr>";
+  p += "</th><th class=n>%</th><th></th></tr>";
+}
+
+// Count and percent cells of a top-10 row
+static void topNums(String &p, uint32_t n, uint32_t of) {
+  p += "</td><td class=n>";
+  p += n;
+  p += "</td><td class='n mut'>";
+  p += pct(n, of);
+  p += "%</td><td class=a>";
 }
 
 static void topEnd(String &p, int n) { p += n ? "</table></div></section>" : "</section>"; }
@@ -58,15 +65,13 @@ static void handleDns() {
   const Metrics::TopDomain *td[10];
   int n = Metrics::topBlocked(td);
   p += "<div class=grid>";
-  topStart(p, T(TOP_BLOCKED), n, T(DNS_COL_DOMAIN), T(TOP_TIMES), "");
+  topStart(p, T(TOP_BLOCKED), n, T(DNS_COL_DOMAIN), T(TOP_TIMES));
   for (int i = 0; i < n; i++) {
     const char *d = td[i]->d;
     size_t len = strlen(d);
     p += "<tr><td>";
     p += esc(d);
-    p += "</td><td>";
-    p += td[i]->n;
-    p += "</td><td class=a>";
+    topNums(p, td[i]->n, dns.statBlocked);
     // "Allow" removes the rule that matched (a truncated name may not match it any more)
     const std::string *r = nullptr;
     const char *act = nullptr;
@@ -80,30 +85,27 @@ static void handleDns() {
   topEnd(p, n);
   const Metrics::TopIp *tc[10];
   n = Metrics::topClients(tc);
-  topStart(p, T(TOP_CLIENTS), n, T(DNS_COL_WHO), T(TOP_QUERIES), "%");
+  topStart(p, T(TOP_CLIENTS), n, T(DNS_COL_WHO), T(TOP_QUERIES));
   for (int i = 0; i < n; i++) {
     p += "<tr><td>";
     p += IPAddress(tc[i]->ip).toString();
-    p += "</td><td>";
-    p += tc[i]->n;
-    p += "</td><td class=mut>";
-    p += pct(tc[i]->n, tot);
-    p += "%</td></tr>";
+    topNums(p, tc[i]->n, tot);
+    p += "</td></tr>";
   }
   topEnd(p, n);
   p += "</div>";
   flush(true);
 
   // ---- On/off and upstream | add rules (side by side) ----
-  p += "<div class=grid>" + card(T(MENU_FILTER)) +
+  p += "<div class=grid>" + card("") +
        toggleRow(T(MENU_FILTER), dns.enabled(), "/dns/toggle") + "<form method=POST action='/dns/upstream'><label class=f><span>" +
        T(DNS_UPSTREAM_LABEL) + "</span><span class=row><input name=up value='" + dns.upstream().toString() + "'><button>" +
        T(SAVE) + "</button></span></label></form></section>";
   flush(true);
 
-  p += card(T(DNS_BLOCK_CARD)) + "<form method=POST action='/dns/add'>"
-       "<textarea name=domains rows=3 placeholder='ads.example.com&#10;*.tracker.net&#10;*adserver.com'></textarea>"
-       "<div class=actions><button>" + T(DNS_ADD_BTN) + "</button></div></form>"
+  p += card(T(DNS_BLOCK_CARD)) + "<form method=POST action='/dns/add'><label class=f><span>" + T(DNS_DOMAINS) +
+       "</span><textarea name=domains rows=3 placeholder='ads.example.com&#10;*.tracker.net&#10;*adserver.com'></textarea>"
+       "</label><p class=hint>" + T(DNS_ADD_HINT) + "</p><div class=actions><button>" + T(DNS_ADD_BTN) + "</button></div></form>"
        "<details><summary>" + T(DNS_HOWTO) + "</summary><table>"
        "<tr><td><code>site.com</code></td><td>" + T(DNS_RULE_PLAIN) + "</td></tr>"
        "<tr><td><code>*.site.com</code></td><td>" + T(DNS_RULE_SUB) + "</td></tr>"
@@ -114,8 +116,8 @@ static void handleDns() {
   // ---- Preset list: a switch. While a job runs or the list waits, app.js polls /api/update.
   // It reloads the page when "bl" (the state code) is not the same as data-r. ----
   const PresetLists::Info l = PresetLists::info();
-  p += card(T(BL_CARD), PresetLists::pending() ? (" id=bl data-r=" + String(PresetLists::stateCode())).c_str() : " id=bl") +
-       toggleRow(esc(l.name).c_str(), l.state != PresetLists::OFF, "/dns/bl?id=p5") +
+  p += card("", PresetLists::pending() ? (" id=bl data-r=" + String(PresetLists::stateCode())).c_str() : " id=bl") +
+       toggleRow(T(BL_CARD), l.state != PresetLists::OFF, "/dns/bl?id=p5", esc(l.name).c_str()) +
        "<p class=hint>";
   if (!strncmp(l.homepage, "https://", 8)) p += "<a href='" + esc(l.homepage) + "' target=_blank rel=noopener>" + esc(l.license) + "</a>";
   else p += esc(l.license);
@@ -139,10 +141,11 @@ static void handleDns() {
   flush(true);
 
   // ---- Recent queries ----
+  // Filter row: on phones the input wraps to its own line, the checkbox and Refresh go below it
   p += card(T(DNS_RECENT)) + "<div class=row>"
-       "<input id=lf placeholder='" + T(DNS_LOG_FILTER) + "' oninput=lgf(0)>"
-       "<label class=cb><input type=checkbox id=lb onchange=lgf(0)>" + T(DNS_ONLY_BLOCKED) + "</label>"
-       "<a class='btn g' href='/dns'>" + T(REFRESH) + "</a></div>"
+       "<input id=lf aria-label='" + T(DNS_LOG_FILTER) + "' placeholder='" + T(DNS_LOG_FILTER) + "' oninput=lgf(0)>"
+       "<span class=actions><label class=cb><input type=checkbox id=lb onchange=lgf(0)>" + T(DNS_ONLY_BLOCKED) + "</label>"
+       "<a class='btn g' href='/dns'>" + T(REFRESH) + "</a></span></div>"
        "<div class=tw><table id=lg><tr><th>" + T(DNS_COL_WHEN) + "</th><th>" + T(DNS_COL_WHO) + "</th><th>" + T(DNS_COL_DOMAIN) +
        "</th><th></th></tr>";
   uint32_t now = millis();
@@ -150,13 +153,14 @@ static void handleDns() {
     const DnsLogEntry &e = dns.logAt(i);
     bool blocked = e.src != RuleSource::None;
     p += "<tr data-d='" + esc(e.domain) + "'" + (blocked ? " class=b" : "") + "><td class=mut>" +
-         fmtDur((now - e.ms) / 1000) + "</td><td class=mut>" + e.client.toString() + "</td><td>" + esc(e.domain);
+         fmtDur((now - e.ms) / 1000) + "</td><td class=mut>" + e.client.toString() + "</td><td>" + esc(e.domain) +
+         (blocked ? " " + tag(T(DNS_TAG_BLOCKED), "bad") : String());
     if (blocked && strcmp(e.rule, e.domain) != 0) p += String("<br><small class=mut>") + T(DNS_RULE) + esc(e.rule) + "</small>";
     p += "</td><td class=a>";
     // A name that filled the log buffer is cut short: a button would add or delete the wrong rule
     bool cut = strlen(e.domain) >= sizeof(e.domain) - 1 || strlen(e.rule) >= sizeof(e.rule) - 1;
     if (!cut) switch (e.src) {                    // the button depends on which list matched
-      case RuleSource::None:      p += postBtn("/dns/add", T(DNS_BLOCK_BTN), "gh s bad", "domains", e.domain); break;
+      case RuleSource::None:      p += postBtn("/dns/add", T(DNS_BLOCK_BTN), "gh s", "domains", e.domain); break;
       case RuleSource::Blocklist: p += postBtn("/dns/del", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
       case RuleSource::Bypass:    p += postBtn("/bypass/del?back=/dns", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
       case RuleSource::Canary:    p += tag("Firefox DoH"); break;   // switched off together with the Guard
@@ -176,7 +180,7 @@ static void handleDns() {
   flush(true);
 
   // ---- Blocklist ----
-  p += card(T(DNS_BLOCKLIST), " id=list");
+  p += card((String(T(DNS_BLOCKLIST)) + " (" + dns.blocklist().size() + ")").c_str(), " id=list");
   ruleTable(p, dns.blocklist(), "/dns", "/dns/del");
   p += ruleIo("/dns") + "</section>";
   endPage(p);

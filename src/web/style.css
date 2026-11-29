@@ -20,7 +20,6 @@ nav a.on{color:var(--txt);border-bottom-color:var(--acc)}
 
 /* Page = vertical stack; cards and grids are spaced only by gap */
 main{max-width:var(--w);margin:auto;padding:16px;display:flex;flex-direction:column;gap:16px}
-main:has(#nets){max-width:752px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;align-items:stretch}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .card>*,.card h3,.card p,.card ul{margin:0}
@@ -66,6 +65,8 @@ form.i{display:inline-flex;margin:0}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row>input{flex:1 1 160px;width:auto;min-width:0}
 .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:auto}
+/* .ml: a destructive action, pushed to the right end of its row, apart from the primary one */
+.ml,.i:has(>.ml){margin-left:auto}
 
 /* Tables: scroll inside .tw instead of widening the page */
 .tw{overflow-x:auto}
@@ -76,9 +77,9 @@ td:last-child,th:last-child{padding-right:0}
 th{color:var(--mut);font-weight:500;font-size:12px}
 td.k{color:var(--mut);width:40%;vertical-align:top}
 td.a{text-align:right;white-space:nowrap;overflow-wrap:normal}
+.n{text-align:right;white-space:nowrap}
 td.a>*+*{margin-left:6px}
 tr:last-child td{border-bottom:0}
-tr.b td{color:#fca5a5}
 small{font-size:13px}
 a{color:var(--acc)}
 
@@ -100,6 +101,8 @@ summary{cursor:pointer;color:var(--acc);font-size:14px;font-weight:500;width:fit
 .nr:last-child{border-bottom:0}
 .nr>summary{width:auto;list-style:none;color:var(--txt);font-size:15px;font-weight:400}
 .nr>summary::-webkit-details-marker{display:none}
+/* Only the row button (Edit, Add) opens the row; the keyboard still uses the summary */
+.nr>summary{pointer-events:none}.nr>summary .btn{pointer-events:auto}
 .nr[open]{padding-bottom:16px}
 .ln{display:flex;align-items:center;gap:8px}
 .nm{flex:1;min-width:0;overflow-wrap:anywhere}

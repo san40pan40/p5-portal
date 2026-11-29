@@ -131,7 +131,8 @@ void beginPage(const char *title, const char *active, int code, const char *extr
     h += "</a>";
   }
   h += "</nav></header><main>";
-  if (!Config::settings.webAuth) h += String("<div class=alert>") + T(WEB_OPEN_WARN) + "</div>";   // open panel
+  // Open panel: the warning is on Status and Settings only
+  if (!Config::settings.webAuth && (!active[1] || !strcmp(active, "/config"))) h += String("<div class=alert>") + T(WEB_OPEN_WARN) + "</div>";   // open panel
   if (server.hasArg("msg")) h += "<div class=note>" + esc(server.arg("msg")) + "</div>";   // result of the last action
   server.sendContent(h);
 }
@@ -245,8 +246,9 @@ String postBtn(const char *action, const char *label, const char *cls, const cha
   return f;
 }
 
+// An empty title gives no header: a card that starts with a switch uses the switch row as its title
 String card(const char *title, const char *attrs) {
-  return String("<section class=card") + attrs + "><h3>" + title + "</h3>";
+  return String("<section class=card") + attrs + ">" + (*title ? String("<h3>") + title + "</h3>" : String());
 }
 
 String tag(const char *text, const char *cls) { return String("<span class='tag ") + cls + "'>" + text + "</span>"; }
@@ -307,19 +309,7 @@ void ruleTable(String &p, const RuleList &l, const char *page, const char *delAc
   auto rules = l.page(q, pg, PER, matched);      // pg moves to the last page if the list shrank
   size_t pages = matched ? (matched + PER - 1) / PER : 1;
 
-  String pager;                          // shown above and below the table
-  if (pages > 1) {
-    String base = String(page) + "?q=" + urlEncode(q) + "&p=";
-    pager = "<div class=row>";
-    if (pg > 0) pager += "<a class='btn g s' href='" + base + String(pg - 1) + "#list'>" + T(LIST_PREV) + "</a>";
-    char info[96];
-    snprintf(info, sizeof(info), T(LIST_PAGE_FMT), (unsigned)(pg + 1), (unsigned)pages, (unsigned)matched);
-    pager += String("<span class=hint>") + info + "</span>";
-    if (pg + 1 < pages) pager += "<a class='btn g s' href='" + base + String(pg + 1) + "#list'>" + T(LIST_NEXT) + "</a>";
-    pager += "</div>";
-  }
-
-  p += pager + "<div class=tw><table>";
+  p += "<div class=tw><table>";
   for (const std::string *r : rules) {
     const String e = esc(r->c_str());
     // Icon-only ghost button (✕): the word goes into title / aria-label
@@ -337,7 +327,22 @@ void ruleTable(String &p, const RuleList &l, const char *page, const char *delAc
     flushPage(p, 1000);
   }
   if (rules.empty()) p += String("<tr><td class=mut>") + (q.length() ? T(LIST_NOTHING_FOUND) : T(LIST_EMPTY)) + "</td></tr>";
-  p += "</table></div>" + pager;
+  p += "</table></div>";
+  // Pager below the list: Previous and Next are always there (disabled at the ends)
+  if (pages > 1) {
+    String base = String(page) + "?q=" + urlEncode(q) + "&p=";
+    auto btn = [&](bool on, size_t to, const char *text) {
+      p += on ? "<a class='btn g s' href='" + base + String(to) + "#list'>" + text + "</a>"
+              : String("<button class='g s' disabled>") + text + "</button>";
+    };
+    p += "<div class=row>";
+    btn(pg > 0, pg - 1, T(LIST_PREV));
+    char info[48];
+    snprintf(info, sizeof(info), T(LIST_PAGE_FMT), (unsigned)(pg + 1), (unsigned)pages);
+    p += String("<span class=hint>") + info + "</span>";
+    btn(pg + 1 < pages, pg + 1, T(LIST_NEXT));
+    p += "</div>";
+  }
 }
 
 // ================================================================ shared actions
@@ -412,12 +417,12 @@ void routeRuleImport(const char *uri, RuleList &l, const char *page) {
   routeUpload(uri, *new RuleImport(l, page));    // made once at start, never freed
 }
 
-String ruleIo(const char *page) {
+String ruleIo(const char *page, const String &extra) {
   return String("<details><summary>") + T(LIST_IO) + "</summary><form method=POST action='" + page +
          "/import' enctype='multipart/form-data'><label class=cb><input type=checkbox name=replace value=1>" +
          T(IMP_REPLACE) + "</label><div class=row><input type=file name=f accept='.txt,text/plain' required><button>" +
          T(IMP_BTN) + "</button></div><p class=hint>" + T(IMP_HINT) + "</p></form><div class=actions><a class='btn g' href='" +
-         page + "/export'>" + T(LIST_EXPORT) + "</a></div></details>";
+         page + "/export'>" + T(LIST_EXPORT) + "</a></div>" + extra + "</details>";
 }
 
 void finishToggle(const char *page, bool on, const char *onMsg, const char *offMsg) {

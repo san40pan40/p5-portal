@@ -27,11 +27,12 @@ static String passInput(const char *name, const char *extra) {
   return String("<input name=") + name + " type=password autocomplete=new-password" + extra + ">";
 }
 
-// Stored password: a state line and a collapsed "Change password" block. The field is disabled while
-// the block is closed (app.js, data-x), so the form does not send it and the server keeps the password.
+// Stored password: a collapsed "Change password" block with the state tag on its line. app.js (data-x)
+// disables the field while the block is closed and makes it required while it is open. Without JS
+// the field is sent empty and the server keeps the stored password. .pf hides it for an open network.
 static String passChange(const char *state, I18n::Str label, const char *name, const char *len) {
-  return String("<p class=hint>") + state + "</p><details><summary>" + T(CF_PASS_CHANGE) + "</summary>" +
-         field(label, passInput(name, (String(" required data-x disabled") + len).c_str())) + "</details>";
+  return String("<details class=pf><summary>") + T(CF_PASS_CHANGE) + " " + tag(state) + "</summary>" +
+         field(label, passInput(name, (String(" data-x") + len).c_str())) + "</details>";
 }
 
 static const char IP_ATTR[] = " inputmode=decimal pattern='((25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1?\\d?\\d)'";
@@ -67,19 +68,21 @@ static void netsCard(String &b) {
     const Config::KnownNet &n = s.nets[i];
     const bool live = i == act && Net::staConnected();
     const String id = String(i);
-    // Summary = the row: name + state tags, address below, Edit (opens the form) and Delete.
-    // Delete submits the hidden form #ndN by its form= attribute, so it does not open the row.
-    b += "<details class=nr><summary class=ln><span class=nm><b>" + esc(n.ssid) + "</b> ";
+    // Summary = the row: name + state tags, address below, Edit (only Edit opens the form, style.css).
+    // All network forms share name=n: opening one closes the others.
+    // Delete is in the form, apart from Save; it submits the hidden form #ndN by its form= attribute.
+    b += "<details class=nr name=n><summary class=ln><span class=nm><b>" + esc(n.ssid) + "</b> ";
     if (live) b += tag(T(CF_NET_CONNECTED), "ok") + " ";
     if (Net::inScan(n.ssid.c_str())) b += tag(T(CF_NET_IN_RANGE)) + " ";
     if (n.st.on) b += tag(T(CF_NET_STATIC));
     b += "<br><small class=mut>" + (n.st.on ? n.st.ip.toString() : String(T(CF_NET_DHCP))) +
-         "</small></span><span class='btn gh s'>" + T(CF_NET_EDIT) + "</span><button form=nd" + id + " class='gh s bad'>" +
-         T(CF_NET_DELETE) + "</button></summary><form method=POST action='/net/save'><input type=hidden name=i value=" + id +
-         "><input type=hidden name=os value='" + esc(n.ssid) + "'>" +
+         "</small></span><span class='btn gh s'>" + T(CF_NET_EDIT) + "</span></summary><form method=POST action='/net/save'>"
+         "<input type=hidden name=i value=" + id + "><input type=hidden name=os value='" + esc(n.ssid) + "'>" +
+         checkbox("open", !n.pass.length(), T(CF_NET_OPEN)) +
          passChange(n.pass.length() ? T(CF_PASS_SAVED) : T(CF_PASS_NONE), I18n::CF_AP_PASS, "pass", WIFI_LEN);
     staticFields(b, n, live);
-    b += saveActions() + "</form><form hidden id=nd" + id + " method=POST action='/net/del' data-confirm='" +
+    b += String("<div class=actions><button>") + T(SAVE) + "</button><button form=nd" + id + " class='r ml'>" +
+         T(CF_NET_DELETE) + "</button></div></form><form hidden id=nd" + id + " method=POST action='/net/del' data-confirm='" +
          esc(T(CF_NET_DEL_CONFIRM)) + "'><input type=hidden name=i value=" + id + "><input type=hidden name=os value='" +
          esc(n.ssid) + "'></form></details>";
     flushPage(b, 1000);
@@ -109,7 +112,7 @@ static void netsCard(String &b) {
           b += "<div class='nr ln'>" + info + tag(T(CF_NET_KNOWN), "ok") + "</div>";
         } else {
           // Add form for this network only: the password (open network: none), then Save
-          b += "<details class=nr><summary class=ln>" + info + "<span class='btn gh s'>" + T(CF_SCAN_ADD) +
+          b += "<details class=nr name=n><summary class=ln>" + info + "<span class='btn gh s'>" + T(CF_SCAN_ADD) +
                "</span></summary><form method=POST action='/net/save'><input type=hidden name=ssid value='" + esc(a.ssid) + "'>" +
                (a.open ? String("<input type=hidden name=open value=1>")
                        : field(I18n::CF_AP_PASS, passInput("pass", (String(" required") + WIFI_LEN).c_str()))) +
@@ -123,11 +126,12 @@ static void netsCard(String &b) {
   }
   flushPage(b);
 
-  // Manual add (rare): collapsed. "Open network" hides the password field (style.css .pf).
+  // Manual add (rare): collapsed. "Open network" hides the password field (style.css .pf), app.js disables it.
   static const Config::KnownNet EMPTY;
-  b += String("<details><summary>") + T(CF_NET_ADD) + "</summary><form method=POST action='/net/save'>" +
+  b += String("<details name=n><summary>") + T(CF_NET_ADD) + "</summary><form method=POST action='/net/save'>" +
        field(I18n::CF_NET_SSID, "<input name=ssid required maxlength=32>") +
-       "<label class='f pf'><span>" + T(CF_AP_PASS) + "</span>" + passInput("pass", WIFI_LEN) + "</label>" +
+       "<label class='f pf'><span>" + T(CF_AP_PASS) + "</span>" + passInput("pass", " required data-x minlength=8 maxlength=63") +
+       "</label>" +
        checkbox("open", false, T(CF_NET_OPEN));
   staticFields(b, EMPTY, false);
   b += saveActions() + "</form></details></section>";
@@ -161,10 +165,12 @@ static int fwNewer(const char *latest) {
 
 static NetFetch::Status s_fw;                    // the last firmware job (check / install); the NetFetch task writes it
 
-static void fwBlock(String &b) {
+// Returns true when the block shows the primary Install button
+static bool fwBlock(String &b) {
   using namespace NetFetch;
   const Status st = s_fw;                        // snapshot; preset list jobs are on the DNS page
   const bool run = st.state == RUNNING, inst = st.job == JOB_FW_INSTALL;
+  bool offer = false;
   b += String("<div id=fw") + (run ? " data-r=1>" : ">");
   if (run && inst) {
     b += String("<p class=hint>") + T(FW_INSTALLING) + "<b data-p>" + st.progress + "%</b></p>";
@@ -180,12 +186,14 @@ static void fwBlock(String &b) {
     b += String("<p class=hint>") + T(FW_LATEST) + "<b>" + esc(st.latest) + "</b> " +
          (nw == 1 ? tag(T(FW_NEWER), "warn") : nw == 0 ? tag(T(FW_UPTODATE), "ok")
                   : nw == 2 ? tag(T(FW_OLDER), "ok") : String()) + "</p>";
-    if (nw == 1 || nw == -1)
+    offer = nw == 1 || nw == -1;
+    if (offer)
       b += "<div class=actions>" + postBtn("/fw/install", T(FW_INSTALL_BTN), "", nullptr, "", T(FW_INSTALL_CONFIRM)) + "</div>";
   } else if (st.state == FAILED) {
     b += String("<p class=bad>") + esc(inst ? T(OTA_FAIL) + fetchErrText(st) + T(OTA_OLD_RUNS) : T(FW_CHECK_FAIL) + fetchErrText(st)) + "</p>";
   }
   b += "</div>";
+  return offer;
 }
 
 static void fwStart(NetFetch::Job job) {
@@ -211,10 +219,14 @@ static void handleConfig() {
   const Config::Settings &s = settings;
   // While a scan runs the page reloads itself until the results are in
   const bool scanning = server.hasArg("scan") && Net::scanning();
-  beginPage(T(MENU_SETTINGS), "/config", 200, scanning ? "<meta http-equiv=refresh content='3;url=/config?scan=1#scan'>" : "");
+  // The refresh URL changes each time: a reload to the same URL + #fragment would not load the page again
+  char head[80] = "";
+  if (scanning) snprintf(head, sizeof(head), "<meta http-equiv=refresh content='2;url=/config?scan=%lu#scan'>", millis());
+  beginPage(T(MENU_SETTINGS), "/config", 200, head);
   String b;
   b.reserve(1200);                               // one buffer, reused for every card
   netsCard(b);
+  b += "<div class=cols>";
   flushPage(b);
 
   b += card(T(CF_AP_CARD)) + "<form method=POST action='/save/ap'>" +
@@ -222,37 +234,40 @@ static void handleConfig() {
        passChange(T(CF_PASS_SAVED), I18n::CF_AP_PASS, "ap_pass", WIFI_LEN) + "<p class=hint>" + T(CF_SAVE_HINT) +
        "</p><div class=actions><button>" + T(CF_SAVE_BTN) + "</button></div></form></section>";
   flushPage(b);
-  b += card(T(CF_WEB_CARD), " id=web") + toggleRow(T(CF_WEB_AUTH), s.webAuth, "/save/web/auth", T(CF_WEB_AUTH_HINT)) +
-       "<form method=POST action='/save/web'>" +
+  // Login and password first (the hint says: change them before the login is on), the switch below
+  b += card(T(CF_WEB_CARD), " id=web") + "<form method=POST action='/save/web'>" +
        field(I18n::CF_WEB_USER, "<input name=web_user minlength=1 maxlength=32 required value='" + esc(s.webUser) + "'>") +
        passChange(T(CF_PASS_SAVED), I18n::CF_WEB_PASS, "web_pass", " minlength=1 maxlength=64") + "<p class=hint>" +
-       T(CF_WEB_HINT) + "</p>" + saveActions() + "</form></section>";
+       T(CF_WEB_HINT) + "</p>" + saveActions() + "</form>" +
+       toggleRow(T(CF_WEB_AUTH), s.webAuth, "/save/web/auth", T(CF_WEB_AUTH_HINT)) + "</section>";
   flushPage(b);
 
   // System: firmware info, OTA (file upload form), reboot, password recovery
   b += card(T(CF_SYS_CARD), " id=sys") + "<p class=hint>" + T(CF_OTA_BUILD) +
        "<b>" FW_VERSION "</b> (" __DATE__ ")" + T(CF_OTA_FREE) + String(ESP.getFreeSketchSpace() / 1024) + T(ST_KB) + ".</p>";
-  fwBlock(b);
-  b += String("<form method=POST action='/update' enctype='multipart/form-data' "
-              "onsubmit=\"this.querySelector('button').disabled=true;this.querySelector('span').textContent='") +
-       T(CF_OTA_UPLOADING) + "'\"><div class=row><input type=file name=fw accept='.bin' required><button>" +
-       T(CF_OTA_BTN) + "</button><span class=hint></span></div></form><p class=hint>" + T(CF_OTA_HINT) + "</p>" +
-       "<div class=actions>" + (NetFetch::busy() ? String() : postBtn("/fw/check", T(FW_CHECK_BTN), "g")) +
-       postBtn("/reboot", T(ST_REBOOT), "r", nullptr, "", T(ST_REBOOT_CONFIRM)) + "</div>" +
+  // Actions: Check for updates (primary unless Install is offered), Restart apart on the right.
+  // The manual file upload and the password recovery are rare: collapsed.
+  const bool inst = fwBlock(b);
+  b += String("<div class=actions>") + (NetFetch::busy() ? String() : postBtn("/fw/check", T(FW_CHECK_BTN), inst ? "g" : "")) +
+       postBtn("/reboot", T(ST_REBOOT), "r ml", nullptr, "", T(ST_REBOOT_CONFIRM)) + "</div><details><summary>" +
+       T(CF_OTA_CARD) + "</summary><form method=POST action='/update' enctype='multipart/form-data' "
+       "onsubmit=\"this.querySelector('button').disabled=true;this.querySelector('span').textContent='" +
+       T(CF_OTA_UPLOADING) + "'\"><div class=row><input type=file name=fw accept='.bin' required><button class=g>" +
+       T(CF_OTA_BTN) + "</button><span class=hint></span></div><p class=hint>" + T(CF_OTA_HINT) + "</p></form></details>" +
        "<details><summary>" + T(CF_FORGOT_CARD) + "</summary><p class=hint>" + T(CF_FORGOT_1) + "<code>" +
        Config::DEFAULT_AP_SSID + "</code> / <code>" + Config::DEFAULT_AP_PASS + "</code>" + T(CF_FORGOT_2) +
-       "</p><p class=hint>" + T(CF_FORGOT_3) + "</p></details></section>";
+       "</p><p class=hint>" + T(CF_FORGOT_3) + "</p></details></section></div>";
   endPage(b);
 }
 
 // ---------------------------------------------------------------- known networks
-// Password rules: "open" = no password. Else a sent "pass" must have 8-63 characters.
-// An edit without "pass" keeps the stored password; a new network must have "pass" or "open".
+// Password rules: "open" = no password. Else a non-empty "pass" is the new password; an empty or
+// missing one keeps the stored password (the "Change password" block was closed or JS is off).
+// The result must have 8-63 characters, so a new network needs "pass" or "open".
 static void handleNetSave() {
   Config::Settings &s = settings;
   String ssid = server.arg("ssid"), pass = server.arg("pass"), si = server.arg("i");
-  const bool open = server.hasArg("open"), setPass = open || server.hasArg("pass");
-  if (open) pass = "";
+  const bool open = server.hasArg("open");
 
   // Editing: the index must still point at the network the page showed (the list may have changed).
   // An edit does not change the SSID.
@@ -264,14 +279,15 @@ static void handleNetSave() {
   // The SSID is used as typed (spaces are valid in a network name); only blank is rejected
   String blank = ssid;
   blank.trim();
-  if (!blank.length() || ssid.length() > 32 || (!open && setPass && (pass.length() < 8 || pass.length() > 63)) ||
-      (i < 0 && !setPass))
-    return sendError(T(CF_ERR_STA), "/config");
+  if (!blank.length() || ssid.length() > 32) return sendError(T(CF_ERR_STA), "/config");
 
   const int dup = Net::knownIndex(ssid.c_str());
   // A known SSID added again: update only its password. The add form must not erase its static IP.
   const bool keepSt = i < 0 && dup >= 0;
   if (i < 0) i = dup;
+  if (open) pass = "";
+  else if (!pass.length() && i >= 0) pass = s.nets[i].pass;
+  if (!open && (pass.length() < 8 || pass.length() > 63)) return sendError(T(CF_ERR_STA), "/config");
   if (i < 0 && s.netCount >= Config::MAX_NETS) return sendError(T(CF_NETS_FULL), "/config");
 
   // Static IP: parse into a temporary; switched on only if valid
@@ -288,7 +304,7 @@ static void handleNetSave() {
     s.nets[i] = Config::KnownNet();
   }
   Config::KnownNet &n = s.nets[i];
-  if (setPass) n.pass = pass;
+  n.pass = pass;
   n.ssid = ssid;
   if (!keepSt) n.st = st;
   Config::save();
@@ -321,7 +337,7 @@ static void handleNetScan() {
 static void handleSaveAp() {
   Config::Settings &s = settings;
   String ssid = server.arg("ap_ssid"), pass = server.arg("ap_pass");
-  const bool setPass = server.hasArg("ap_pass");   // no field = keep the stored password
+  const bool setPass = pass.length();              // empty or no field = keep the stored password
   ssid.trim();
   if (!Config::validApConfig(ssid, setPass ? pass : s.apPass)) return sendError(T(CF_ERR_AP), "/config");
   const bool changed = ssid != s.apSsid || setPass;
@@ -331,13 +347,12 @@ static void handleSaveAp() {
   sendRestartPage(T(CF_SAVED), changed ? ssid : String());
 }
 
-// Login and password. No password field keeps the current one. A ':' cannot be in a Basic Auth login.
+// Login and password. An empty or missing password keeps the current one. A ':' cannot be in a Basic Auth login.
 static void handleSaveWeb() {
   Config::Settings &s = settings;
   String user = server.arg("web_user"), pass = server.arg("web_pass");
-  const bool setPass = server.hasArg("web_pass");
-  if (!user.length() || user.length() > 32 || user.indexOf(':') >= 0 ||
-      (setPass && (!pass.length() || pass.length() > 64)))
+  const bool setPass = pass.length();
+  if (!user.length() || user.length() > 32 || user.indexOf(':') >= 0 || pass.length() > 64)
     return sendError(T(CF_ERR_WEB), "/config#web");
   s.webUser = user;
   if (setPass) s.webPass = pass;

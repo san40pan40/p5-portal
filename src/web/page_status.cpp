@@ -33,10 +33,10 @@ static String onOff(bool on, const char *offCls = "") {
 }
 
 // ---- Live values: shared by the page (first render) and /api/status (updates every 5 s) ----
+// Internet tile: the check time as the value ("7 ms"), the state as the label
 static const char *inetCls(bool inet) { return inet ? "ok" : "bad"; }
-static String inetLabel(bool inet, int ms) {
-  return inet ? T(ST_INTERNET) + String(" · ") + String(ms) + T(ST_MS) : String(T(ST_INTERNET));
-}
+static String inetVal(bool inet, int ms) { return inet ? String(ms) + T(ST_MS) : String("—"); }
+static const char *inetLabel(bool inet) { return inet ? T(ST_INET_OK) : T(HDR_NO_INTERNET); }
 static String rssiVal(bool sta, int rssi) { return sta ? String(rssi) + " dBm" : String("—"); }
 static const char *rssiCls(bool sta, int rssi) { return sta ? rssiClass(rssi) : "mut"; }
 static String rssiLabel(bool sta, int rssi) {
@@ -57,7 +57,7 @@ static void handleRoot() {
 
   // ---- Tiles: the essentials at a glance ----
   p += "<div class=tiles>";
-  p += tile(inet ? T(ST_YES) : T(ST_NO), inetLabel(inet, n.ms), inetCls(inet), "in", "inl");
+  p += tile(inetVal(inet, n.ms), inetLabel(inet), inetCls(inet), "in", "inl");
   p += tile(rssiVal(sta, rssi), rssiLabel(sta, rssi), rssiCls(sta, rssi), "rs", "rsl");
   p += tile(String(WiFi.softAPgetStationNum()), T(ST_AP_CLIENTS), "", "cl");
   p += tile(String(dns.statBlocked), blockedLabel(), "", "bl", "bll");
@@ -91,17 +91,17 @@ static void handleRoot() {
       if (n.at) p += row(T(ST_CHECKED), fmtDur((millis() - n.at) / 1000) + T(ST_AGO));
       p += row(T(ST_CHANNEL), String(WiFi.channel()));
       p += row(T(ST_MY_IP), "<b>" + WiFi.localIP().toString() + "</b> " +
-                                (act && act->st.on ? tag(T(ST_STATIC), "ok") : tag(T(ST_FROM_DHCP))) +
-                                "<br><span class=mut>" + T(ST_USE_AS_DNS) + "</span>");
+                                (act && act->st.on ? tag(T(ST_STATIC), "ok") : tag(T(ST_FROM_DHCP))));
       p += row(T(ST_GW_DNS), WiFi.gatewayIP().toString() + " / " + WiFi.dnsIP().toString());
       p += row("BSSID", WiFi.BSSIDstr());
     }
     p += row(T(ST_DROPS), String(Net::staDrops()));
     p += row(T(ST_KNOWN_NETS), String(cfg.netCount));
     p += "</table>";
+    if (sta) p += "<p class=hint>" + WiFi.localIP().toString() + T(ST_USE_AS_DNS) + "</p>";
   }
   p += "<div class=actions>" + postBtn("/netcheck", T(ST_CHECK_NOW), "g") +
-       "<a class='btn g' href='/config'>" + T(ST_CHANGE_NET) + "</a></div></section>";
+       "<a class='btn gh' href='/config'>" + T(ST_CHANGE_NET) + "</a></div></section>";
   flushPage(p);
 
   // ---- Access point and clients ----
@@ -110,8 +110,9 @@ static void handleRoot() {
   p += row(T(ST_PANEL_ADDR), "http://" + WiFi.softAPIP().toString());
   p += row(T(ST_CHANNEL), String(WiFi.channel()) + (sta ? String(" <span class=mut>") + T(ST_SAME_AS_ROUTER) + "</span>" : String()));
   p += row("NAT", onOff(Net::natOn()));
-  p += row(T(MENU_FILTER), onOff(dns.enabled(), "bad"));
-  p += row(T(MENU_GUARD), onOff(AntiBypass::enabled(), "bad"));
+  // Read-only summary; the switches are on the linked pages
+  p += row(String("<a href=/dns>") + T(MENU_FILTER) + "</a>", onOff(dns.enabled(), "bad"));
+  p += row(String("<a href=/bypass>") + T(MENU_GUARD) + "</a>", onOff(AntiBypass::enabled(), "bad"));
   p += "</table>";
   flushPage(p);
 
@@ -147,8 +148,7 @@ static void handleRoot() {
   p += row(T(ST_FLASH), fsUsage());
   p += row(T(ST_AP_MAC), WiFi.softAPmacAddress());
   p += row(T(ST_FIRMWARE), FW_VERSION " (" __DATE__ ")");
-  p += "</table><div class=actions>" +
-       postBtn("/reboot", T(ST_REBOOT), "r", nullptr, "", T(ST_REBOOT_CONFIRM)) + "</div></section>";
+  p += "</table></section>";                     // Restart is in Settings > System
   p += "</div>";
   endPage(p);
 }
@@ -166,8 +166,8 @@ static void handleApiStatus() {
   snprintf(j, sizeof(j),
            "{\"hd\":[\"\",\"%s\"],\"ht\":\"%s\",\"cl\":%u,\"in\":[\"%s\",\"%s\"],\"inl\":\"%s\",\"rs\":[\"%s\",\"%s\"],"
            "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"ram\":\"%s\"}",
-           hc, ht, (unsigned)WiFi.softAPgetStationNum(), inet ? T(ST_YES) : T(ST_NO), inetCls(inet),
-           inetLabel(inet, n.ms).c_str(), rssiVal(sta, rssi).c_str(), rssiCls(sta, rssi), rssiLabel(sta, rssi).c_str(),
+           hc, ht, (unsigned)WiFi.softAPgetStationNum(), inetVal(inet, n.ms).c_str(), inetCls(inet),
+           inetLabel(inet), rssiVal(sta, rssi).c_str(), rssiCls(sta, rssi), rssiLabel(sta, rssi).c_str(),
            fmtDur(Net::uptimeSec()).c_str(), (unsigned)dns.statTotal, (unsigned)dns.statBlocked, blockedLabel().c_str(),
            (unsigned)dns.statForwarded, (unsigned)dns.statFailed, freeRam().c_str());
   server.sendHeader("Cache-Control", "no-store");

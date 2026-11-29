@@ -1,8 +1,11 @@
 // Shared page script. Served pre-gzipped: scripts/embed_assets.py packs it into assets_gz.h at build time.
 // Show/hide button for password fields, placed inside the input (.pw in style.css)
 document.querySelectorAll('input[type=password]').forEach(function(i){var w=document.createElement('span'),b=document.createElement('button');w.className='pw';b.type='button';b.innerHTML='&#128065;';b.onclick=function(){i.type=i.type=='password'?'text':'password'};i.before(w);w.append(i,b)});
-// Change password blocks (data-x): the field is enabled only while its <details> is open, so a closed block sends nothing
-document.querySelectorAll('[data-x]').forEach(function(i){var d=i.closest('details');d.ontoggle=function(){i.disabled=!d.open;if(d.open)i.focus()}});
+// Password fields with data-x (Settings): in use only while their <details> is open and "Open network"
+// (name=open in the same form) is not ticked. Else disabled and empty: the form does not send them and
+// hidden validation cannot block Save. Also run at load: the browser may restore typed values on Back.
+function pz(i){var c=i.form.open,o=i.closest('details').open&&!(c&&c.checked);i.disabled=!o;i.required=o;if(!o)i.value=''}
+document.querySelectorAll('[data-x]').forEach(function(i){var c=i.form.open;pz(i);i.closest('details').addEventListener('toggle',function(){pz(i)});if(c)c.addEventListener('change',function(){pz(i)})});
 // confirm() for forms with data-confirm
 document.querySelectorAll('form[data-confirm]').forEach(function(f){f.onsubmit=function(){return confirm(f.dataset.confirm)}});
 // On/off switches (.sw, toggleRow in web.cpp): the form is sent as soon as the switch moves

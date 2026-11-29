@@ -88,7 +88,7 @@ void ruleDel(RuleList &l, const char *page);
 // chunk by chunk (merge, or replace with the "replace" field) and then reports the counts.
 void ruleExport(const RuleList &l, const char *name, const char *file);
 void routeRuleImport(const char *uri, RuleList &l, const char *page);
-String ruleIo(const char *page);                 // export link + import form (page = "/dns" or "/bypass")
+String ruleIo(const char *page, const String &extra = String());   // export link + import form (+ extra) in a <details>
 void finishToggle(const char *page, bool on, const char *onMsg, const char *offMsg);  // save + redirect
 
 // ---- Formatting ----

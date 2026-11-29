@@ -17,6 +17,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 ### Changed
 - Settings, known networks: the saved networks come first. **Scan for networks** is the main action, and **Add** opens a password field for that network only. Manual add is in a closed section.
 - Passwords: the panel shows "Password: saved" and a **Change password** section. An empty field no longer means "keep the password".
+- All pages follow one set of UI rules: one page width, one primary button per card, pager below the list, rare actions in closed sections.
 - Switches: one style on all pages. The switch alone shows the state, with no on/off text next to it.
 - The preset blocklist never blocks github.com or githubusercontent.com, so firmware and list updates always work. The list build stops when the domain count changes by more than 50 %.
 - The panel is in English only. The panel has no language switch now. This makes the firmware 15 KB smaller.
@@ -31,6 +32,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 - The development script is `scripts/dev.py` now. It replaces `scripts/dev.ps1` and operates on Windows and macOS. It has the same commands: `all`, `build`, `ota`, `check` and `usb`.
 
 ### Fixed
+- After **Scan for networks**, the page stayed at "Scanning…" and did not show the networks.
 - A preset list download deleted the result of an online firmware update. The "installed, restart" message and the automatic restart did not occur, and the old firmware continued to operate.
 - When you added a saved network again, the board cleared its static IP settings. Now the board keeps them and changes only the password.
 - Sometimes there was not sufficient PSRAM for the old and the new data of a preset list. Then the board downloaded the list again each hour. Now the board frees the old data first.

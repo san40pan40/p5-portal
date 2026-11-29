@@ -20,12 +20,13 @@ static void handleGuard() {
   p += cnt(AntiBypass::blockedDoh(), T(GD_DROPDOH));
   p += "</div><div class=cols>";
 
-  p += card(T(GD_CARD)) + toggleRow(T(MENU_GUARD), on, "/bypass/toggle") +
+  // Switch cards have no header: the switch row is the title
+  p += card("") + toggleRow(T(GD_CARD), on, "/bypass/toggle") +
        "<p class=hint>" + T(GD_INTRO) + "</p><ul class=hint><li>" + T(GD_LI53) + "</li><li>" + T(GD_LI853) +
        "</li><li>" + T(GD_LIDOH) + "</li><li>" + T(GD_LIFF) + "</li></ul><p class=hint>" + T(GD_OUTRO) + "</p></section>";
   flushPage(p);
 
-  p += card(T(GD_STRICT_CARD)) + toggleRow(T(GD_DOH_IP), dip, "/bypass/ip") +
+  p += card("") + toggleRow(T(GD_STRICT_CARD), dip, "/bypass/ip") +
        "<p class=hint>" + T(GD_STRICT_TEXT) + "</p><p class=hint>" + T(GD_STRICT_WARN) + "</p></section>";
   flushPage(p);
 
@@ -52,11 +53,12 @@ static void handleGuard() {
   // ---- Editable DoH/DoT server list ----
   p += card((String(T(GD_SERVERS)) + " (" + bl.size() + ")").c_str(), " id=list") +
        "<form method=POST action='/bypass/add'><div class=row><input name=domains placeholder='dns.example.com'>"
-       "<button>" + T(ADD) + "</button></div></form><p class=hint>" + T(GD_RULES_HINT) + "</p>";
+       "<button>" + T(ADD) + "</button></div></form><p class=hint>" + T(GD_RULES_HINT) + "<br><code>" +
+       DnsFilter::firefoxCanary().c_str() + "</code>" + T(GD_CANARY_HINT) + "</p>";
   ruleTable(p, bl, "/bypass", "/bypass/del");
-  p += String("<p class=hint><code>") + DnsFilter::firefoxCanary().c_str() + "</code>" + T(GD_CANARY_HINT) + "</p>" +
-       ruleIo("/bypass") + "<div class=actions>" + postBtn("/bypass/reset", T(GD_RESET_LIST), "r", nullptr, "", T(GD_RESET_CONFIRM)) +
-       "</div></section></div>";
+  // Restore defaults is rare and destructive: inside the Export / import block
+  p += ruleIo("/bypass", "<div class=actions>" + postBtn("/bypass/reset", T(GD_RESET_LIST), "r s", nullptr, "", T(GD_RESET_CONFIRM)) +
+                         "</div>") + "</section></div>";
   endPage(p);
 }
 
