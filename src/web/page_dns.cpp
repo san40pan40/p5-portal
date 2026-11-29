@@ -123,15 +123,15 @@ static void handleDns() {
   if (l.bytes) p += String(" · ") + (l.bytes + 1023) / 1024 + T(ST_KB);
   if (l.updated[0]) p += String(" · ") + T(BL_UPDATED) + esc(l.updated);
   p += " ";
+  // The switch shows on/off. Only a state that differs from "on and in use" gets a tag.
   if (l.state == PresetLists::OFF) {
     // nothing more
   } else if (l.loading) {
     p += tag((String(T(BL_LOADING)) + "<b data-p>" + l.progress + "%</b>").c_str());
   } else if (l.err) {                             // the list tries again in an hour
-    if (l.active) p += tag(T(BL_READY), "ok");
     p += "<br><span class=bad>" + String(T(BL_FAILED)) + esc(fetchErrText(*l.err)) + "</span>";
-  } else {
-    p += l.state == PresetLists::READY ? tag(T(BL_READY), "ok") : tag(T(BL_QUEUED), "warn");
+  } else if (l.state != PresetLists::READY) {
+    p += tag(T(BL_QUEUED), "warn");
   }
   p += "</p>";
   p += String("<p class=hint>") + T(BL_FREE) + PresetLists::freeKb() + T(BL_OF) + PresetLists::totalKb() + T(ST_KB) +

@@ -272,12 +272,15 @@ String liveSpan(const char *key, const String &v) { return "<span" + dataK(key) 
 
 String row(const String &k, const String &v) { return "<tr><td class=k>" + k + "</td><td>" + v + "</td></tr>"; }
 
-// On/off switch: "[o-] Title  state". The checkbox has no name: the action just flips the setting.
+// On/off setting: the only way to show one. Title (+ hint: what "on" does) on the left, switch on the right.
+// The switch alone shows the state: do not add a state text or tag next to it. The whole row is the label.
+// The checkbox has no name: the action just flips the setting.
 // app.js submits the form on change; without JS a small button is shown instead.
-String toggleRow(const char *title, bool on, const char *action) {
-  return String("<form class=row method=POST action='") + action + "'><label class=sw><input type=checkbox" +
-         (on ? " checked" : "") + "><b>" + title + "</b><span class=mut>" + (on ? T(ON_LOWER) : T(OFF_LOWER)) +
-         "</span></label><noscript><button class='g s'>" + (on ? T(TURN_OFF) : T(TURN_ON)) + "</button></noscript></form>";
+String toggleRow(const char *title, bool on, const char *action, const char *hint) {
+  return String("<form method=POST action='") + action + "'><label class=sw><span><b>" + title + "</b>" +
+         (hint ? String("<small class=hint>") + hint + "</small>" : String()) + "</span><input type=checkbox role=switch" +
+         (on ? " checked" : "") + "></label><noscript><button class='g s'>" + (on ? T(TURN_OFF) : T(TURN_ON)) +
+         "</button></noscript></form>";
 }
 
 String saveAlert(const RuleList &l) {

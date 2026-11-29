@@ -1,6 +1,8 @@
 // Shared page script. Served pre-gzipped: scripts/embed_assets.py packs it into assets_gz.h at build time.
 // Show/hide button for password fields, placed inside the input (.pw in style.css)
 document.querySelectorAll('input[type=password]').forEach(function(i){var w=document.createElement('span'),b=document.createElement('button');w.className='pw';b.type='button';b.innerHTML='&#128065;';b.onclick=function(){i.type=i.type=='password'?'text':'password'};i.before(w);w.append(i,b)});
+// Change password blocks (data-x): the field is enabled only while its <details> is open, so a closed block sends nothing
+document.querySelectorAll('[data-x]').forEach(function(i){var d=i.closest('details');d.ontoggle=function(){i.disabled=!d.open;if(d.open)i.focus()}});
 // confirm() for forms with data-confirm
 document.querySelectorAll('form[data-confirm]').forEach(function(f){f.onsubmit=function(){return confirm(f.dataset.confirm)}});
 // On/off switches (.sw, toggleRow in web.cpp): the form is sent as soon as the switch moves

@@ -72,7 +72,7 @@ String tile(const String &value, const String &label, const char *cls = "", cons
             const char *lk = nullptr);
 String row(const String &k, const String &v);
 String liveSpan(const char *key, const String &v);     // <span data-k=key>v</span>
-String toggleRow(const char *title, bool on, const char *action);   // on/off switch form
+String toggleRow(const char *title, bool on, const char *action, const char *hint = nullptr);   // on/off switch form
 String saveAlert(const RuleList &l);
 String blockedLabel();                           // "blocked · N% of queries" (live key "bll")
 // History charts card (drawn by app.js from /api/hist?set=...): histStart, chart()..., "</div></section>".
