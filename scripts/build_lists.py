@@ -37,6 +37,10 @@
 #   (UTC, YYYY-MM-DD); gen = sha256 of this script + sources.json; src = sha256 of all raw upstream texts.
 # --prev <old index.json>: if gen and src are unchanged nothing is built ("changed=false" goes to
 #   $GITHUB_OUTPUT); otherwise <out>/changed.txt lists the files to upload.
+#   If the new count differs by more than 50 % from the old count, the build stops (exit 1).
+#   Use --force to accept a large change.
+# Protected domains (PROTECTED and their subdomains) never go into the list. The board downloads
+# firmware and lists from them, so a bad upstream list must not block the update channel.
 import argparse
 import datetime
 import hashlib
@@ -55,6 +59,8 @@ SIZE_WARN = 850 * 1024  # LittleFS on the board is 960 KB in total
 UA = "p5-portal-build-lists"
 LIST_ID = "p5"
 HASH_BITS = 48
+PROTECTED = ("github.com", "githubusercontent.com")
+MAX_CHANGE = 0.5  # largest accepted count change against the previous index (50 %)
 
 FNV_OFFSET = 0xcbf29ce484222325
 FNV_PRIME = 0x100000001b3
@@ -129,6 +135,33 @@ def parse(text, fmt):
             raise ValueError("unknown format: %s" % fmt)
 
 
+def is_protected(domain):
+    return any(domain == p or domain.endswith("." + p) for p in PROTECTED)
+
+
+def drop_protected(domains):
+    """Return (kept set, dropped count). Remove the protected domains and their subdomains."""
+    kept = {d for d in domains if not is_protected(d)}
+    return kept, len(domains) - len(kept)
+
+
+def count_error(new, old, force=False):
+    """Return an error text if the count changed by more than MAX_CHANGE, else None."""
+    if force or not isinstance(old, int) or old <= 0:
+        return None
+    if abs(new - old) > old * MAX_CHANGE:
+        return ("ERROR: domain count changed from %d to %d (more than %d %%). "
+                "Examine the upstream lists. Use --force to accept the change." % (old, new, MAX_CHANGE * 100))
+    return None
+
+
+def bin_data(hashes):
+    """Return the p5.bin bytes for the sorted unique hashes."""
+    payload = b"".join(h.to_bytes(HASH_BITS // 8, "little") for h in hashes)
+    crc = zlib.crc32(payload) & 0xffffffff
+    return b"P5BL" + struct.pack("<BBHII", 1, HASH_BITS, 0, len(hashes), crc) + payload, crc
+
+
 def drop_children(domains):
     """Keep only domains none of whose parents (with >= 2 labels) are also in the set."""
     out = []
@@ -157,6 +190,8 @@ def main():
     ap.add_argument("--sources", default=SOURCES, help="sources.json path")
     ap.add_argument("--local", help="read <DIR>/<id>.txt instead of downloading (tests)")
     ap.add_argument("--prev", help="previous index.json: skip the build if nothing changed")
+    ap.add_argument("--force", action="store_true",
+                    help="build also when the count changed by more than 50 %% against --prev")
     ap.add_argument("--sample", nargs="*", default=["doubleclick.net", "ad.de.doubleclick.net", "example.com"],
                     help="domains whose hashes are printed (for checking the firmware side)")
     args = ap.parse_args()
@@ -225,6 +260,8 @@ def main():
             changed.append(lic)
         notice.append("")
 
+    domains, dropped = drop_protected(domains)
+    print("protected domains dropped: %d" % dropped)
     by_hash = {}
     for d in drop_children(domains):
         h = h48(d)
@@ -232,9 +269,11 @@ def main():
             sys.exit("COLLISION %012x: %s / %s" % (h, by_hash[h], d))
         by_hash[h] = d
     hashes = sorted(by_hash)
-    payload = b"".join(h.to_bytes(HASH_BITS // 8, "little") for h in hashes)
-    crc = zlib.crc32(payload) & 0xffffffff
-    data = b"P5BL" + struct.pack("<BBHII", 1, HASH_BITS, 0, len(hashes), crc) + payload
+    err = count_error(len(hashes), prev_entry.get("count") if prev_entry.get("id") == LIST_ID else None,
+                      args.force)
+    if err:
+        sys.exit(err)
+    data, crc = bin_data(hashes)
     with open(os.path.join(args.out, LIST_ID + ".bin"), "wb") as f:
         f.write(data)
     print("merged unique %d, after parent dedupe %d -> %s.bin %d bytes (%.0f KB) crc %08x"

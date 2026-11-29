@@ -1,0 +1,5 @@
+# Known 48-bit list hashes: "<domain> <hex>", one per line. Lines that start with "#" are comments.
+# scripts/build_lists.py and the firmware must give the same values (FNV-1a 64, folded to 48 bits).
+doubleclick.net 04cd1277a941
+ad.de.doubleclick.net 7b4356db1884
+example.com 46634e2743ae

@@ -15,6 +15,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 - Login switch for the web panel. The default login and password are admin / admin. The login is off by default.
 
 ### Changed
+- The preset blocklist never blocks github.com or githubusercontent.com, so firmware and list updates always work. The list build stops when the domain count changes by more than 50 %.
 - The panel is in English only. The panel has no language switch now. This makes the firmware 15 KB smaller.
 - During a daily update of the preset blocklist, the old list continues to block. If the download fails, the board tries again after 1 hour.
 - The DNS page shows the download progress of the preset blocklist without a manual reload.

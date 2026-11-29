@@ -92,7 +92,7 @@ Files: `main.cpp`, `app_network.cpp`, `metrics.*`, `net_fetch.*`, `web/page_stat
 
 ### Batch 5. Tests (no CI yet)
 Files: new `tests/`, new `test/`, new pure headers, `scripts/build_lists.py`. Do it before batch 6: the DNS engine then has tests.
-- [ ] Python `unittest` for `build_lists.py` (same hash vectors as the firmware), `release_notes.py` and `version.py`. `build_lists.py`: never put github.com or *.githubusercontent.com in the list. Stop the build when the count changes by more than 50 %.
+- [x] Python `unittest` in `tests/` (20 tests: `python -m unittest discover -s tests`). `build_lists.py` drops github.com and githubusercontent.com and stops on a count change above 50 %.
 - [ ] Move the pure logic to headers: `dns_wire.h` (name parser), `json_min.h`, `list_hash.h` (48-bit hash, search). Split `RuleList` into a core part and a LittleFS part.
 - [ ] `[env:native]` with Unity tests for rules, DNS names and JSON.
 

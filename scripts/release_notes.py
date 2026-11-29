@@ -27,16 +27,22 @@ def section(text, version):
     return m.group(1).strip() if m else None
 
 
+def notes(text, version):
+    """Return the release notes (section + INSTALL) for version, or None if the section is missing."""
+    body = section(text, version)
+    return body + "\n\n" + INSTALL if body else None
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: release_notes.py <tag>, for example v0.2.0")
     version = sys.argv[1].lstrip("v")
     with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
-        body = section(f.read(), version)
+        body = notes(f.read(), version)
     if not body:
         sys.exit("CHANGELOG.md has no section '## [%s]'. Add it before you push the tag." % version)
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # Windows consoles default to a legacy code page
-    sys.stdout.write(body + "\n\n" + INSTALL)
+    sys.stdout.write(body)
 
 
 if __name__ == "__main__":
