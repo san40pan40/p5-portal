@@ -104,7 +104,10 @@ The script `scripts/dev.py` builds, installs and tests the firmware. It operates
 
 The script uses the board IP `192.168.50.62`. To use a different IP, add `--ip <address>`.
 
+`scripts/dns_probe.py` tests the board with DNS queries: a burst, forged replies, a dead upstream, or a repeated query for the cache. Run `python scripts/dns_probe.py --help`.
+
 To test the Python scripts, run `python -m unittest discover -s tests`.
+To test the pure C++ logic on your PC (not on the board), run `pio test -e native`. This needs gcc or clang.
 
 ## Releases
 

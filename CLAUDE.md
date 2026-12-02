@@ -75,16 +75,21 @@ pio: found at `~/.platformio/penv/Scripts/pio.exe` (Windows), `~/.platformio/pen
 | `app_config.*` | `Config::settings` (NVS ns "portal"), nets blob, defaults, `save`, static-IP check, preset-list flag |
 | `app_network.*` | `Net::` AP/STA, NAPT, Wi-Fi events, known networks, scan, roaming (`pickAndConnect`), internet check task |
 | `app_board.*` | `Board::` LED (`setActivity`, only `Board::loop` writes it), BOOT 5 s → reset passwords |
-| `dns_filter.*` | UDP:53 server, upstream forward, log `Ring<DnsLogEntry,60>`, stats, canary |
-| `rule_list.*` | `RuleList`: exact set + wildcards, `splitLines`, import/export, LittleFS save; `fsReplace`/`fsFree` |
+| `dns_filter.*` | DNS in its own FreeRTOS task (lwIP sockets, `select`), rule/preset/canary/local-zone match, upstream pool + fallback resolver, answer cache in PSRAM, `Ring<DnsLogEntry,60>`, stats |
+| `dns_wire.h` | Pure DNS wire helpers: name parse, RR walk, TTL rewrite, EDNS/SOA, canary and local-zone names — has Unity tests in `test/` |
+| `dns_lock.h/.cpp` | One mutex between the DNS task (reader) and `loopTask` (writer) for rule/preset changes |
+| `json_min.h`, `list_hash.h` | Pure JSON reader and the 48-bit hash + search for the preset list — have Unity tests in `test/` |
+| `rule_core.*` | `RuleCore`: pure rule-list logic (set, wildcards, match, normalize, `splitLines`) — has Unity tests in `test/` |
+| `rule_list.*` | `RuleList : RuleCore` — adds LittleFS save (`fsReplace`/`fsFree`), import/export, the web `page()` |
 | `preset_lists.*` | preset list `p5`: state machine, `index.json` reader, 48-bit hash table in PSRAM, `match()` |
 | `net_fetch.*` | `NetFetch::` HTTPS job task: release check, firmware install, GET to a file |
 | `metrics.*` | 10 s samples × 360, CPU load, top 10 tables, `writeHist` |
 | `anti_bypass.*` | Wi-Fi RX hook on AP: drop :53/:853 to foreign IPs, optional DoH-IP :443 |
+| `log.*` | Event log ring in PSRAM, RTC crash tail, panic PC/backtrace, reset reason |
 | `i18n*` | UI text (English only): `X(ID, "text")` in `i18n_strings.h`, `T(ID)` |
 | `web/web.*` | HTML helpers (`beginPage`/`card`/`tile`/`row`/`postBtn`/`ruleTable`/`redirect`), `Web::Upload`, auth (`route`/`guarded`) |
-| `web/page_*.cpp` | `/` status, `/dns` filter, `/bypass` guard, `/config` settings + OTA + update check |
+| `web/page_*.cpp` | `/` status, `/dns` filter, `/bypass` guard, `/config` settings + OTA + update check, `/log` event log |
 | `web/style.css`, `web/app.js` | UI components and live updates; gzipped into `assets_gz.h` at build |
-| `scripts/` | `dev.py` (build/ota/check/usb/size), `build_lists.py`, `release_notes.py`, `version.py`, `embed_assets.py` |
+| `scripts/` | `dev.py` (build/ota/check/usb/size/log), `dns_probe.py` (board DNS tests: burst/spray/blackhole/ttl), `build_lists.py`, `release_notes.py`, `version.py`, `embed_assets.py` |
 
 Adding a page: `page_x.cpp` with `registerXPage()` → declare in `web.h`, call in `Web::begin`, menu entry in `pageStart` (web.cpp).

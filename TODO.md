@@ -72,6 +72,7 @@ Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
 - [ ] Workflows: pin the actions by SHA, set `permissions` per job. Pin the pioarduino platform release in `platformio.ini` (not `stable`).
 
 ## Ideas / known gaps
+- `dns_probe.py blackhole` uses a small fixed name list. The cache can absorb it in 1-2 s, so the test does not always show a reliable "primary down" count. Widen the name pool or bypass the cache in the script.
 - Serve-stale is not tested on the board: it needs both upstreams down without a settings change (an upstream change clears the cache).
 - Rule list reload or a replace import: the DNS task sees an empty or partly filled list for a short time. Build the new set apart and swap it under the lock.
 - A client that sends a request body very slowly holds the web server (single thread). Add a time limit for one upload in `routeUpload`.
