@@ -83,6 +83,7 @@ Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
 - [ ] Workflows: pin the actions by SHA, set `permissions` per job. Pin the pioarduino platform release in `platformio.ini` (not `stable`).
 
 ## Ideas / known gaps
+- `RuleList::add()`/`load()` mutate the live rule set in place under a chunked lock. `PresetLists` instead builds the new table off to the side and swaps it in under one short lock. Moving `RuleList` to the same pattern would remove the whole class of chunk-size/line-split bugs (found by `/simplify`, 2026-12-02).
 - `dns_probe.py blackhole` uses a small fixed name list. The cache can absorb it in 1-2 s, so the test does not always show a reliable "primary down" count. Widen the name pool or bypass the cache in the script.
 - Serve-stale is not tested on the board: it needs both upstreams down without a settings change (an upstream change clears the cache).
 - Rule list reload or a replace import: the DNS task sees an empty or partly filled list for a short time. Build the new set apart and swap it under the lock.
