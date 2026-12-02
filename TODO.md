@@ -1,7 +1,7 @@
 # TODO
 
 Do the items in **Next** in their order. Each item lists its files, its flash cost and its test.
-Flash budget: the app partition is 1.5 MB. The firmware now uses 88.9 %. Stop and ask the user before the use goes above 92 %.
+Flash budget: the app partition is 1.5 MB. The firmware now uses 90.9 %. Stop and ask the user before the use goes above 92 %.
 
 ## Done
 - [x] Refactor into modules, English comments, README, MIT license
@@ -35,8 +35,11 @@ Work in batches. One batch = one coder run (or a few, in order), one review, one
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 
-### Release v0.3.0
-- [x] README, CHANGELOG. [ ] Tag **v0.3.0** (the user pushes it or gives the OK).
+Status on 2026-12-02: v0.4.0 is out. Development on this PC stops here.
+The next session picks up **Batch 8** below. Its design is already written out. No step of it started yet.
+
+### Release v0.3.0 (done, tag pushed and published)
+- [x] README, CHANGELOG. Tag **v0.3.0** pushed and released.
 
 ### Release v0.4.0 (done, tag pushed and published)
 - [x] Batch 7, Wi-Fi TX power (Normal / Auto / Low). README, CHANGELOG, tag **v0.4.0** pushed and released.

@@ -7,7 +7,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-11-29
+## [0.4.0] - 2026-12-02
 
 ### Added
 - Setting "Transmit power" on the access point card: Normal, Auto (default) or Low (15 dBm). Auto lowers the power in steps while all clients and the uplink have a strong signal. The change applies without a restart.
