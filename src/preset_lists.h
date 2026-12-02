@@ -49,8 +49,10 @@ bool pending();                   // a job runs or the list waits for its downlo
 uint32_t stateCode();             // changes when the state changes or a job starts or ends
 
 // 0 if the list blocks this name (lowercase, no trailing dot), otherwise -1. off = start of the
-// matching suffix in name (the "rule"). The DNS path calls it under DnsLock::Read.
-int match(const char *name, size_t n, size_t &off);
+// matching suffix in name (the "rule"). h48: ListHash::h48(name, n), already computed by the
+// caller for the answer-cache key; reused here for the full name instead of hashing it again.
+// The DNS path calls it under DnsLock::Read.
+int match(const char *name, size_t n, size_t &off, uint64_t h48);
 #ifdef P5_PROFILE
 void profileLog();                                    // lookup timing; call after DnsLock is free
 #endif

@@ -124,12 +124,14 @@ static Err load(const char *p, bool verifyOnly = false) {
   return E_NONE;
 }
 
-// h = FNV-1a 64 of each suffix; the list stores (h ^ h >> 48) & 0xFFFFFFFFFFFF (see build_lists.py)
-static int lookup(const char *name, size_t n, size_t &off) {
+// h = FNV-1a 64 of each suffix; the list stores (h ^ h >> 48) & 0xFFFFFFFFFFFF (see build_lists.py).
+// fullHash: the hash of the full name (o = 0), already computed by the caller.
+static int lookup(const char *name, size_t n, size_t &off, uint64_t fullHash) {
   for (size_t o = 0;;) {
     const char *dot = (const char *)memchr(name + o, '.', n - o);
     if (!dot) return -1;                              // a bare TLD is never looked up
-    if (ListHash::find(s_hs, s_count, ListHash::h48(name + o, n - o))) {
+    const uint64_t h = o ? ListHash::h48(name + o, n - o) : fullHash;
+    if (ListHash::find(s_hs, s_count, h)) {
       off = o;
       return 0;
     }
@@ -149,18 +151,18 @@ void profileLog() {
 }
 #endif
 
-int match(const char *name, size_t n, size_t &off) {
+int match(const char *name, size_t n, size_t &off, uint64_t h48) {
   if (!s_hs) return -1;
 #ifdef P5_PROFILE                                     // lookup timing; profileLog() prints it
   const uint32_t t0 = micros();
-  const int hit = lookup(name, n, off);
+  const int hit = lookup(name, n, off, h48);
   const uint32_t us = micros() - t0;
   s_profUs += us;
   s_profMax = max(s_profMax, us);
   if (++s_profCnt % 50 == 0) s_profDue = true;
   return hit;
 #else
-  return lookup(name, n, off);
+  return lookup(name, n, off, h48);
 #endif
 }
 

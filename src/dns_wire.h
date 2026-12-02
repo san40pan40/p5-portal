@@ -94,6 +94,7 @@ inline bool hasOpt(const uint8_t *b, int len, int qEnd) {
 // ---- Reply helpers: answer cache and reply matching (no allocation, bounds checked) ----
 
 inline uint16_t rd16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
+inline void     wr16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
 inline uint32_t rd32(const uint8_t *p) {
   return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
@@ -182,6 +183,19 @@ inline bool walkRRs(const uint8_t *b, int len, F &&fn) {
 inline bool rewriteTtls(uint8_t *b, int len, uint32_t age, uint32_t cap) {
   if (!walkRRs(b, len, [](Section, uint16_t, int, int, uint16_t) {})) return false;
   return walkRRs(b, len, [&](Section, uint16_t type, int ttlOff, int, uint16_t) {
+    if (type == TYPE_OPT) return;
+    uint32_t t = rd32(b + ttlOff);
+    if (t & 0x80000000u) t = 0;
+    if (t > cap) t = cap;
+    wr32(b + ttlOff, t > age ? t - age : 1);
+  });
+}
+
+// Same as rewriteTtls, but walks the packet once and rewrites as it goes, with no validation.
+// Use it only for a cache hit: the stored packet already passed walkRRs at store time and is
+// never changed in between, so the checked walk of rewriteTtls is redundant work on a hot path.
+inline void rewriteTtlsFast(uint8_t *b, int len, uint32_t age, uint32_t cap) {
+  walkRRs(b, len, [&](Section, uint16_t type, int ttlOff, int, uint16_t) {
     if (type == TYPE_OPT) return;
     uint32_t t = rd32(b + ttlOff);
     if (t & 0x80000000u) t = 0;

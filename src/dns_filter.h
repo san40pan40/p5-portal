@@ -69,17 +69,23 @@ public:
   // ---- Statistics and log ----
   // statFailed: upstream did not answer, was unreachable, or the query was evicted from a full queue
   uint32_t statTotal = 0, statBlocked = 0, statForwarded = 0, statFailed = 0;
+  // Written together under _statMux; a reader that needs both for one derived value (an average,
+  // a rate) must use the matching copy-out below, not read the two fields directly.
   uint32_t statUpMs = 0, statUpN = 0;            // sum / count of upstream answer times (for the average)
   uint32_t statLockMiss = 0;                     // DnsLock timeouts: the query got SERVFAIL
   uint32_t statLimited = 0;                      // client over its rate (dropped) or with 16 open queries (SERVFAIL)
   uint32_t statSpoof = 0;                        // upstream packets that match no open query (dropped)
   uint32_t statFallback = 0;                     // queries sent to the second server
-  uint32_t statCacheHit = 0, statCacheMiss = 0;  // answer cache lookups of forwarded names
+  uint32_t statCacheHit = 0, statCacheMiss = 0;  // answer cache lookups of forwarded names; see _statMux above
   uint32_t statStale = 0;                        // expired cache answers sent because both servers failed
   uint32_t cacheEntries() const { return _cacheUsed; }
   int  logCount() const { return _log.count(); }
   bool logCopy(int i, DnsLogEntry &out) const;   // 0 = newest; false = no such entry
   uint32_t stackFree() const;                    // lowest free stack of the DNS task in bytes
+  // Consistent pairs for a reader on another task (loopTask): a plain read of statUpMs right after
+  // statUpN, for example, can catch the sum updated but not yet the count (or the other way round).
+  void upstreamTime(uint32_t &ms, uint32_t &n) const;      // sum and count of upstream answer times
+  void cacheHitMiss(uint32_t &hit, uint32_t &miss) const;  // answer cache hits and misses
 
 private:
   // ---- Answer cache (PSRAM): 32 sets x 4 ways of 512 bytes, set = h48 & 31 ----
@@ -155,7 +161,7 @@ private:
   void closeDrain();                              // closes the drain socket
   void expire(uint32_t now);
   bool allowedSource(IPAddress ip) const;         // AP subnet or home subnet
-  int  clientSlot(uint32_t ip, uint32_t now);     // -1 = over the rate limit or no free slot
+  int  clientSlot(uint32_t ip, uint32_t now);     // -1 = over its own rate limit; -2 = table full
   void release(Pending &p);
   // True if (fd, from, id, qkey) matches a slot freed within FREED_VALID_MS
   bool freedMatch(int fd, IPAddress from, uint16_t id, uint64_t h48, uint16_t qtype, uint16_t qclass) const;
@@ -163,6 +169,8 @@ private:
   bool sendUp(Pending &p, IPAddress srv, const uint8_t *b, int len);   // false = not sent
   void escalate(Pending &p);                      // asks srv2; SERVFAIL if that is not possible
   void fail(Pending &p);                          // SERVFAIL to the client, frees the slot
+  // The way in set matching (h48, qtype, cf), or nullptr. Shared by cacheFind and cacheStore.
+  static CacheHdr *cacheMatch(uint8_t *set, uint64_t h48, uint16_t qtype, uint8_t cf);
   // expired entries only with stale (then K_POS only)
   CacheHdr *cacheFind(uint64_t h48, uint16_t qtype, uint8_t cf, bool stale);
   bool cacheAnswer(uint64_t h48, uint16_t qtype, uint8_t cf, int qEnd, IPAddress ip, uint16_t port, bool stale);
@@ -176,9 +184,10 @@ private:
   void handleUpstreamReply(int fd, int len, IPAddress from, uint16_t port);
   // Address in an A/AAAA answer with rcode 0: none (NODATA), 0.0.0.0 / :: (block), 127.0.0.1 / ::1
   enum Addr : uint8_t { ADDR_NONE, ADDR_SINK, ADDR_LOOP };
-  // zone: offset of the SOA owner in the question name, -1 = root
+  // zone: offset of the SOA owner in the question name, -1 = root.
+  // src: ID + question to echo back, qEnd bytes; nullptr = _buf (the query just received).
   void sendReply(int qEnd, uint16_t qtype, IPAddress ip, uint16_t port, uint8_t rcode, bool opt,
-                 int zone = -1, Addr addr = ADDR_NONE);
+                 int zone = -1, Addr addr = ADDR_NONE, const uint8_t *src = nullptr);
   void sendHeaderOnly(IPAddress ip, uint16_t port, uint8_t rcode);
   void forward(int len, const Ask &a);
   Pending *findPending(uint16_t id);
@@ -214,4 +223,5 @@ private:
   RuleList  _block, _bypass;
   Ring<DnsLogEntry, 60> _log;
   mutable portMUX_TYPE  _logMux = portMUX_INITIALIZER_UNLOCKED;   // _log: only memcpy inside
+  mutable portMUX_TYPE  _statMux = portMUX_INITIALIZER_UNLOCKED;  // statUpMs/statUpN, statCacheHit/statCacheMiss
 };

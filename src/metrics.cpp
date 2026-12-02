@@ -78,6 +78,10 @@ void loop() {
   at = now;
   int64_t t = esp_timer_get_time();
   uint32_t i0 = ulTaskGetIdleRunTimeCounterForCore(0), i1 = ulTaskGetIdleRunTimeCounterForCore(1);
+  // Sum and count together: read separately, a reader here could catch the sum updated but not
+  // yet the count (or the other way round), and show a wrong average upstream time.
+  uint32_t upMsNow, upNNow;
+  dns.upstreamTime(upMsNow, upNNow);
   if (started) {
     uint32_t el = (uint32_t)(t - t0);            // µs; the idle counters are 32-bit µs (wrap-safe deltas)
     auto load = [el](uint32_t d) -> uint8_t { return d >= el ? 0 : 100 - (uint64_t)d * 100 / el; };
@@ -89,18 +93,18 @@ void loop() {
     s.heap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024;
 
     DnsSample &d = dnsH.next();
-    uint32_t dn = dns.statUpN - upN;
+    uint32_t dn = upNNow - upN;
     d.q = clamp16(dns.statTotal - q);
     d.b = clamp16(dns.statBlocked - b);
     d.x = clamp16(dns.statFailed - x);
-    d.ms = dn ? clamp16((dns.statUpMs - upMs) / dn) : NO_MS;
+    d.ms = dn ? clamp16((upMsNow - upMs) / dn) : NO_MS;
   }
   started = true;
   t0 = t;
   idle[0] = i0;
   idle[1] = i1;
   q = dns.statTotal; b = dns.statBlocked; x = dns.statFailed;
-  upMs = dns.statUpMs; upN = dns.statUpN;
+  upMs = upMsNow; upN = upNNow;
 }
 
 // Value of series k (SERIES order) in sample i (0 = newest); INT32_MIN = no value (null).

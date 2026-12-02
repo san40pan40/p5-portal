@@ -44,7 +44,9 @@ static String fallbackHint() {
 
 // Read-only text: answer cache size and hit rate
 static String cacheHint() {
-  const uint32_t hit = dns.statCacheHit, all = hit + dns.statCacheMiss;
+  uint32_t hit, miss;
+  dns.cacheHitMiss(hit, miss);                    // hit and miss together: see dns_filter.h
+  const uint32_t all = hit + miss;
   return String(T(DNS_CACHE)) + dns.cacheEntries() + T(DNS_CACHE_ENTRIES) + (all ? (uint32_t)((uint64_t)hit * 100 / all) : 0) +
          T(DNS_CACHE_HITS);
 }

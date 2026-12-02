@@ -7,6 +7,9 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 ## [Unreleased]
 
+### Fixed
+- DNS no longer silently drops a query under heavy load: a client whose query is evicted from a full queue, or that finds no free slot at all, now gets SERVFAIL instead of no answer.
+
 ## [0.4.0] - 2026-11-29
 
 ### Added

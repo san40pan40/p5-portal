@@ -17,12 +17,32 @@ bool ruleIsIpLiteral(const char *t, size_t n) {
 uint32_t ruleFreeHeap() { return ESP.getFreeHeap(); }
 
 // ================================================================ changes
-// Many lines (the add form)
+// Many lines (the add form). Like load(), the lock covers each RAM change, not the whole parse:
+// a paste of a few thousand domains must not delay DNS answers for one long lock hold.
 int RuleList::add(const String &text) {
-  int added;
-  {
-    DnsLock::Write w;
-    added = addText(text.c_str(), text.length());
+  static const size_t CHUNK = 1024;
+  const char *s = text.c_str();
+  size_t n = text.length();
+  int added = 0;
+  while (n) {
+    size_t take = n;
+    if (take > CHUNK) {
+      size_t cut = CHUNK;
+      while (cut && s[cut - 1] != '\n') cut--;   // do not split a line across two lock sections
+      if (cut) {
+        take = cut;
+      } else {                                  // one line longer than CHUNK: take only that line
+        size_t end = CHUNK;
+        while (end < n && s[end] != '\n') end++;
+        take = end < n ? end + 1 : n;
+      }
+    }
+    {
+      DnsLock::Write w;
+      added += addText(s, take);
+    }
+    s += take;
+    n -= take;
   }
   if (added) save();
   return added;
