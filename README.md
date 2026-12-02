@@ -7,22 +7,30 @@ Connect your phone or laptop to the Wi-Fi of the board. The board shares your ho
 ## Features
 
 - **Own Wi-Fi access point** with NAT. The board connects to your home router and shares the internet connection. Up to 8 clients can connect.
+  - Transmit power: Normal, Auto (default) or Low (15 dBm). Auto lowers the power in steps while all clients and the uplink have a strong signal. The change applies without a restart.
 - **Several uplink networks.** The board keeps a list of up to 5 known networks. Each network has its own password and its own static-IP settings.
   - The board connects to the strongest known network.
   - When the signal is weaker than −75 dBm, the board moves to a known network that is at least 8 dB stronger.
   - The settings page scans for networks near the board. Add a network with one click.
   - When the uplink is lost, the board tries again after 30, 60, 120 and then every 300 seconds.
-- **DNS filter.** A blocked domain gets the answer `0.0.0.0`. The board sends all other queries to an upstream resolver (1.1.1.1 by default).
+- **DNS filter.** A blocked domain gets the answer `0.0.0.0`. The board forwards all other queries to an upstream resolver (1.1.1.1 by default).
+  - DNS runs in its own task. A slow page, an export or a list reload does not delay DNS answers.
   - Rules: `site.com` (the domain and its subdomains), `*.site.com` (only the subdomains), `*site.com` (any name that ends with `site.com`).
   - You can paste lines from a hosts file (`0.0.0.0 ads.example.com`).
   - Export the rules to a text file. Import rules from a text file in plain, hosts or AdBlock (`||host^`) format.
   - The query log shows each query live, with a **Block** or **Allow** button.
+  - The board answers `localhost` and private reverse zones (RFC 6303, `home.arpa`) itself, without asking the upstream.
+  - It blocks iCloud Private Relay (`mask.icloud.com`), so the device uses the board for DNS.
+- **DNS robustness.**
+  - If the upstream resolver does not answer in 0.9 seconds, the board asks a second server (9.9.9.9, or 1.1.1.1 for a Quad9 upstream). After repeated misses, it asks the second server first for 60 seconds.
+  - A cache of 128 entries answers a repeated query at once and keeps an answer for its TTL. If both servers fail, the board returns a stale cached answer rather than none.
+  - Upstream queries use random source ports and strict reply checks, so the board accepts only the answer it actually asked for. Each client has a query rate limit.
 - **Preset blocklist.** One switch turns on a merged list of about 115,000 domains (StevenBlack and HaGeZi Light). The board downloads the list from this repository and checks for a new version each day.
 - **Guard.** Guard stops devices that try to go around the filter:
   - It drops DNS queries to other servers (port 53).
   - It drops DNS-over-TLS (port 853, "Private DNS" on Android).
   - It blocks the names of known DNS-over-HTTPS servers. You can edit this list.
-  - It tells Firefox to switch off its own DNS-over-HTTPS.
+  - It tells Firefox to switch off its own DNS-over-HTTPS. This works whenever the DNS filter is on, with or without Guard.
   - Strict mode (optional): it blocks HTTPS to the IP addresses of well-known DNS-over-HTTPS servers.
 - **DNS for the whole home network.** Give the board a static IP. Then set this IP as the DNS server in the DHCP settings of your router.
 - **Web panel.**
@@ -65,7 +73,7 @@ Board: [Waveshare ESP32-S3-Zero](https://www.waveshare.com/wiki/ESP32-S3-Zero) (
 2. In the router, set this IP address as the DNS server in the DHCP settings.
 3. On a computer, run `nslookup doubleclick.net <board IP>`. The answer must be `0.0.0.0`.
 
-You can add a second DNS server, for example 8.8.8.8. Then the internet continues to work when the board is off. But devices often send queries to both servers, so some ads can get through.
+You can add a second DNS server, for example 8.8.8.8. Then the internet continues to work when the board is off. But devices often ask both servers, so some ads can get through.
 
 ## Updating
 
@@ -86,9 +94,9 @@ The script `scripts/dev.py` builds, installs and tests the firmware. It operates
 
 | Command | What it does |
 |---|---|
-| (none) | Build, send over Wi-Fi (OTA), then run the smoke test |
+| (none) | Build, upload over Wi-Fi (OTA), then run the smoke test |
 | `build` | Compile only. Show the errors and the RAM and flash use |
-| `ota` | Send the last build to the board and wait for the restart |
+| `ota` | Upload the last build to the board and wait for the restart |
 | `check` | Smoke test: pages, API, DNS block of `doubleclick.net` |
 | `usb` | First installation or recovery over USB (`--port COMx`) |
 | `size` | Show the 30 largest symbols of the firmware |

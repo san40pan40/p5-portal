@@ -7,16 +7,17 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
 ### Added
-- The board answers local names itself and does not send them to the upstream:
+- Setting "Transmit power" on the access point card: Normal, Auto (default) or Low (15 dBm). Auto lowers the power in steps while all clients and the uplink have a strong signal. The change applies without a restart.
+- The board answers local names itself and does not forward them to the upstream:
   - Private reverse zones (RFC 6303) and `home.arpa` get "does not exist" (NXDOMAIN).
   - `localhost` and names under it get 127.0.0.1 and ::1.
   - `_dns.resolver.arpa` gets an empty answer.
-- Setting "Transmit power" on the access point card: Normal, Auto (default) or Low (15 dBm). Auto lowers the power in steps while all clients and the uplink have a strong signal. The change applies without a restart.
-- The DNS filter blocks iCloud Private Relay (`mask.icloud.com`, `mask-h2.icloud.com`). The device then uses the board for DNS.
-
 - When the upstream DNS does not answer in 0.9 seconds, the board asks a second server (9.9.9.9, or 1.1.1.1 for a Quad9 upstream). After 3 misses in a row, the board asks the second server first for 60 seconds. Misses less than 1 second apart count as one miss. A private (LAN) upstream has no second server.
-- The board keeps DNS answers in a cache of 128 entries and sends a repeated query back at once. The cache keeps an answer for its TTL. When both servers fail, the board sends an expired answer from the cache. The DNS page shows the cache size and the hit rate.
+- The board keeps DNS answers in a cache of 128 entries and answers a repeated query at once. The cache keeps an answer for its TTL. When both servers fail, the board returns an expired answer from the cache. The DNS page shows the cache size and the hit rate.
+- The DNS filter blocks iCloud Private Relay (`mask.icloud.com`, `mask-h2.icloud.com`). The device then uses the board for DNS.
 
 ### Changed
 - DNS runs in its own task. A slow page, an export or a list reload no longer delays DNS answers.
@@ -31,7 +32,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 ### Security
 - DNS queries to the upstream go out from 4 random source ports. Each port changes every 60 seconds.
 - The board accepts an upstream answer only if the socket, server, port, ID and question match the query. It drops all other answers.
-- Each client can send 50 DNS queries per second (bursts of 100) and can have 16 open upstream queries. The board drops queries from outside its own subnets.
+- Each client can make 50 DNS queries per second (bursts of 100) and can have 16 open upstream queries. The board drops queries from outside its own subnets.
 
 ## [0.3.0] - 2026-11-29
 
@@ -117,6 +118,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 First version (no tag): access point with NAT, DNS filter, Guard, web panel, OTA upload from the browser.
 
-[Unreleased]: https://github.com/san40pan40/p5-portal/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/san40pan40/p5-portal/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/san40pan40/p5-portal/releases/tag/v0.4.0
 [0.3.0]: https://github.com/san40pan40/p5-portal/releases/tag/v0.3.0
 [0.2.0]: https://github.com/san40pan40/p5-portal/releases/tag/v0.2.0
