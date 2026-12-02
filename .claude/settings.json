@@ -1,0 +1,16 @@
+{
+    "permissions": {
+        "allow": [
+            "Bash(python scripts/dev.py:*)",
+            "Bash(uv run scripts/dev.py:*)",
+            "Bash(nslookup:*)",
+            "Bash(git status:*)",
+            "Bash(git diff:*)"
+        ],
+        "deny": [
+            "Read(./dump/**)",
+            "Read(./tools/**)",
+            "Read(./.pio/**)"
+        ]
+    }
+}
