@@ -42,22 +42,33 @@ Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 - [x] Batch 7, Wi-Fi TX power (Normal / Auto / Low). [ ] README, CHANGELOG, ask the user, tag **v0.4.0**.
 
 ### Batch 8. Devices and per-device access
-Files: new `devices.*`, new `web/page_devices.cpp`, `anti_bypass.*`, `dns_filter.*`, `web/page_dns.cpp`, `web/page_status.cpp`.
-Design (architect plan, 2026-11-29):
-- Storage: NVS key `devs`, blob `[ver=1][n]` + n × `{mac[6], mode, name[25]}`, max 24 devices. Mode: 0 normal, 1 no internet, 2 allowed domains only.
-- IP to device: each 5 s from `esp_wifi_ap_get_sta_list` and the DHCP server leases. Table by the last IP byte (the AP network is /24).
-- "No internet": the Guard RX hook drops all frames from that MAC. Exceptions: to the AP IP, broadcast, DHCP (UDP 67/68). DNS answers 0.0.0.0.
-- "Allowed domains only": one shared allowlist (`/allow_only.txt`). DNS answers 0.0.0.0 for other names. The hook always drops DoT (:853) and DoH IPs for these devices.
+Files: new `devices.*`, new `web/page_devices.cpp`, `anti_bypass.*`, `dns_filter.*`, `app_config.*`, `web/page_dns.cpp`, `web/page_status.cpp`, `web/page_guard.cpp`.
+Design (architect plan, checked against the current code on 2026-12-02):
+- Storage: NVS key `devs` (helpers in `app_config.cpp`), blob `[ver=1][n]` + n × `{mac[6], mode, name[25]}`, max 24 devices (the AP allows 8 connected at once). Mode: 0 normal, 1 no internet, 2 allowed domains only. A bad version or length gives an empty table.
+- IP to device: each 5 s, reuse the join the status page already does (`esp_wifi_ap_get_sta_list` + DHCP leases). Do not build a second one.
+  Mode lookup is lock-free: `std::atomic<uint8_t> s_ipMode[256]` by the last IP byte, written by `loopTask`.
+- Device write path: `Devices::` in `loopTask` only. The DNS task reads `s_ipMode` without a lock. The allowlist `RuleList` already takes `DnsLock` by itself.
+- "No internet": the Guard RX hook checks devices before the Guard on/off gate. Device modes then work even with the Guard off.
+  The hook keys this on the source MAC, not the IP, so a static IP cannot dodge it. Exceptions: ARP, to the AP IP, broadcast, DHCP (UDP 67/68). Everything else drops, including ICMP, IPv6 and fragments. DNS answers 0.0.0.0.
+- "Allowed domains only": one shared allowlist (`/allow_only.txt`), default entries are the captive-portal check names (`connectivitycheck.gstatic.com`, `captive.apple.com`, `www.msftconnecttest.com`, `detectportal.firefox.com` — without them, a phone decides the Wi-Fi has no internet). DNS answers 0.0.0.0 for other names. The hook always drops DoT (:853) and DoH IPs for these devices.
 - New, unknown devices get normal access.
-- Limits (show a hint in the panel): phones use a private MAC per network. A new private MAC makes a new, unrestricted device. The feature does not stop mobile data. It controls only clients of the access point.
+- The device check in `handleQuery` runs after `localZone`, before the cache lookup. The board applies it while the DNS filter is off, and for a cached name.
+- Limits (show a hint in the panel): phones use a private MAC per network. A new private MAC makes a new, unrestricted device. The feature does not stop mobile data. It controls only clients of the access point. Kick does not ban a device — it can rejoin at once.
+- Decision made: the Status page client table becomes "n of 8 connected" plus a link to `/devices`, instead of two client tables.
+- Decision deferred to Ideas: an IP allowlist learned from DNS answers (blocks apps with a hard-coded IP) for mode 2 — not in this batch.
 
-Steps (in order):
-- [ ] 8.1 `devices.h/.cpp`: device table, NVS, remember / rename / forget / set mode, connect time, kick (`esp_wifi_deauth_sta`), `nameForIp`, `modeForIp`.
-- [ ] 8.2 Page `/devices`: "Connected" table (name or MAC, IP, signal, time, Remember, Kick) and "Remembered" table (name, mode, Forget). Menu entry.
-- [ ] 8.3 Enforcement in `anti_bypass.*`: modes 1 and 2. Test: a phone in mode 1 cannot ping 1.1.1.1, the panel still opens.
-- [ ] 8.4 Allowlist for mode 2 in `dns_filter.*`, rule table on `/devices`.
-- [ ] 8.5 Device names in the DNS log and the top 10 tables. "Remember" link in the DNS log.
-- Cost: about 18 KB flash, 1.5 KB RAM plus the allowlist.
+Steps (in order). Each of 8.3 and 8.4 needs 8.1, but not the other:
+- [ ] 8.1 `devices.h/.cpp`: device table, NVS load/save, `remember` / `rename` / `forget` / `setMode`, connect time.
+  Add `kick` (`esp_wifi_ap_get_sta_aid` + `esp_wifi_deauth_sta`), `nameForIp`, `modeForIp`, rebuild of `s_ipMode`.
+  Call `begin()`/`loop()` from `main.cpp`. Native test for the NVS blob parser.
+- [ ] 8.2 Page `/devices` + menu entry: "Connected (n)" table (name or MAC, IP, signal, time, one ghost action: Remember or Kick).
+  Add a "Remembered (n)" table (name, mode select with its own Save, rename in a closed `<details>`, Forget). Empty states per UI rule 10.
+  Status page: replace its client table with "n of 8 connected" + a link.
+- [ ] 8.3 Enforcement in `anti_bypass.*`: a device check ahead of the Guard gate, keyed by MAC, for modes 1 and 2.
+  Test: a phone in mode 1 cannot ping 1.1.1.1 or open a site. The panel still opens. Mode 0 works again without a reconnect.
+- [ ] 8.4 Allowlist for mode 2: new `RuleList` in `dns_filter.*` with the captive-portal defaults above, rule table on `/devices` (reuse `ruleAdd`/`ruleDel`/`ruleExport`/`routeRuleImport`). New `RuleSource::Device` (page_dns.cpp log label + block button). Test: a mode-2 phone opens an allowed site, gets 0.0.0.0 for others, and this still applies with the DNS filter off.
+- [ ] 8.5 Device names in the DNS log and the top 10 tables (`Devices::nameForIp`). "Remember" link on an unknown AP-subnet IP in the DNS log.
+- Cost estimate: about 13 KB flash (the 2026-11-29 estimate of 18 KB was high), 1.5 KB RAM plus the allowlist. Run `dev.py size` after each step. Flash is at 90.9% now: **stop and ask the user if a step would push it past 92 %.**
 
 ### Batch 9. DNS page extras
 Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
