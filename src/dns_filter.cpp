@@ -64,6 +64,15 @@ using DnsWire::rd16;
 using DnsWire::wr16;
 using DnsWire::wr32;
 
+// True at most once every ms milliseconds; updates last on that call. last = 0 means "never armed
+// yet": the first call is always true. The subtraction is signed, so a wrap of millis() (49 days)
+// cannot make a far-future last look overdue.
+static inline bool every(uint32_t &last, uint32_t now, uint32_t ms) {
+  if (last && (int32_t)(now - last) < (int32_t)ms) return false;
+  last = now | 1;      // never 0, so it stays "armed"
+  return true;
+}
+
 // Built on first use (safe regardless of global initialisation order)
 const std::string &DnsFilter::firefoxCanary() {
   static const std::string s("use-application-dns.net");
@@ -141,19 +150,15 @@ void DnsFilter::closeDrain() {
 // The old one goes to the drain slot for DRAIN_MS, so late answers still arrive.
 void DnsFilter::rotate(uint32_t now) {
   if (_fdDrain >= 0 && now - _drainMs >= DRAIN_MS) closeDrain();
-  // Signed: _rotMs = now | 1 can be 1 ms after now
-  if (!_rotMs || (int32_t)(now - _rotMs) < (int32_t)ROTATE_MS) return;
-  _rotMs = now | 1;
+  if (!every(_rotMs, now, ROTATE_MS)) return;
   const int i = _rotNext;
   if (_fdUp[i] < 0) return;                      // the slot waits for openSockets
   uint16_t port;
   const int fd = randomSocket(port);
   if (fd < 0) return;
   if (_fdDrain >= 0) closeDrain();
-  if (!_rotLogMs || now - _rotLogMs >= LOG_EVERY_MS) {
-    _rotLogMs = now | 1;
+  if (every(_rotLogMs, now, LOG_EVERY_MS))
     LOGI("dns", "upstream port %u -> %u", (unsigned)_portUp[i], (unsigned)port);
-  }
   _fdDrain = _fdUp[i];
   _drainMs = now;
   _fdUp[i] = fd;
@@ -219,7 +224,7 @@ void DnsFilter::taskMain(void *self) { static_cast<DnsFilter *>(self)->run(); }
 
 void DnsFilter::run() {
   esp_task_wdt_add(nullptr);                     // a stuck task restarts the board
-  uint32_t lastBind = 0;
+  uint32_t lastBind = 0, lastExpire = 0;
 #ifdef P5_PROFILE
   uint32_t stackMin = UINT32_MAX;
 #endif
@@ -240,11 +245,7 @@ void DnsFilter::run() {
       _primDown = false;
       cacheFlush();
     }
-    // Signed, same reason as _rotMs above: now | 1 can be 1 ms ahead of now.
-    if (!_sweepMs || (int32_t)(now - _sweepMs) >= (int32_t)SWEEP_MS) {
-      _sweepMs = now | 1;
-      cacheSweep(now);
-    }
+    if (every(_sweepMs, now, SWEEP_MS)) cacheSweep(now);
 
     // Wait for a packet, the next pending deadline or IDLE_WAIT_MS
     uint32_t wait = IDLE_WAIT_MS;
@@ -277,7 +278,9 @@ void DnsFilter::run() {
         if (full) vTaskDelay(1);
       }
     }
-    expire(millis());
+    // 100 ms granularity is plenty: WAIT1_MS/GIVEUP_MS are 900/2500 ms.
+    const uint32_t nowExpire = millis();
+    if (every(lastExpire, nowExpire, 100)) expire(nowExpire);
 #ifdef P5_PROFILE
     const uint32_t sf = stackFree();
     if (sf < stackMin) {
@@ -317,10 +320,10 @@ int DnsFilter::clientSlot(uint32_t ip, uint32_t now) {
   for (int i = 0; i < MAX_CLIENTS; i++) {
     if (_cli[i].ip == ip) { slot = i; break; }
     if (_cli[i].pend) continue;
-    if (idle < 0 || !_cli[i].ip || (_cli[idle].ip && now - _cli[i].lastMs > now - _cli[idle].lastMs)) idle = i;
+    if (idle < 0 || !_cli[i].ip || (_cli[idle].ip && _cli[i].lastMs < _cli[idle].lastMs)) idle = i;
   }
   if (slot < 0) {
-    if (idle < 0) return -2;                     // all slots wait for the upstream: SERVFAIL, not a drop
+    if (idle < 0) return CLIENT_TABLE_FULL;       // all slots wait for the upstream: SERVFAIL, not a drop
     slot = idle;
     _cli[slot].ip = ip;
     _cli[slot].milliTok = TOK_MAX;
@@ -331,7 +334,7 @@ int DnsFilter::clientSlot(uint32_t ip, uint32_t now) {
   c.milliTok = (dt >= TOK_MAX / TOK_PER_MS || c.milliTok + dt * TOK_PER_MS >= TOK_MAX)
                ? TOK_MAX : c.milliTok + dt * TOK_PER_MS;
   c.lastMs = now;
-  if (c.milliTok < TOK_COST) return -1;
+  if (c.milliTok < TOK_COST) return CLIENT_RATE_LIMITED;
   c.milliTok -= TOK_COST;
   return slot;
 }
@@ -347,8 +350,8 @@ void DnsFilter::release(Pending &p) {
   f.h48     = p.h48;
   f.qtype   = p.qtype;
   f.qclass  = p.qclass;
-  f.srv1    = (p.bad & 4) ? p.srv1 : IPAddress();   // only the server(s) actually asked
-  f.srv2    = (p.bad & 8) ? p.srv2 : IPAddress();
+  f.srv1    = (p.bad & SRV1_SENT) ? p.srv1 : IPAddress();   // only the server(s) actually asked
+  f.srv2    = (p.bad & SRV2_SENT) ? p.srv2 : IPAddress();
   f.freedMs = millis();
 
   p.state = FREE;
@@ -380,11 +383,11 @@ bool DnsFilter::sendUp(Pending &p, IPAddress srv, const uint8_t *b, int len) {
 
 // The first server did not answer in time, or answered SERVFAIL/REFUSED: ask the second one.
 // The same socket and ID stay. If that is not possible, the query waits for the first server,
-// or gets SERVFAIL at once when the first server failed (bad bit 0).
+// or gets SERVFAIL at once when the first server failed (SRV1_BAD).
 void DnsFilter::escalate(Pending &p) {
   p.state = WAIT2;
-  if ((uint32_t)p.srv2 && p.len && sendUp(p, p.srv2, raw(p), p.len)) { statFallback++; p.bad |= 8; }
-  else if (p.bad & 1) fail(p);
+  if ((uint32_t)p.srv2 && p.len && sendUp(p, p.srv2, raw(p), p.len)) { statFallback++; p.bad |= SRV2_SENT; }
+  else if (p.bad & SRV1_BAD) fail(p);
 }
 
 // No answer from the servers: an expired cache answer if there is one (serve-stale),
@@ -400,8 +403,7 @@ void DnsFilter::fail(Pending &p) {
 
 // Many queries in flight time out together in one outage: count at most one miss per MISS_GAP_MS
 void DnsFilter::primaryMiss(uint32_t now) {
-  if (_missMs && now - _missMs < MISS_GAP_MS) return;
-  _missMs = now | 1;
+  if (!every(_missMs, now, MISS_GAP_MS)) return;
   if (++_missRun < DOWN_MISSES || _primDown) return;
   _primDown = true;
   _downMs = now;
@@ -439,7 +441,7 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   if (_buf[2] & DNS_FLAG1_RESPONSE) return;      // an answer, not a query
   if (!allowedSource(ip)) return;
   const int cli = clientSlot((uint32_t)ip, millis());
-  if (cli == -2) { statLimited++; return sendHeaderOnly(ip, port, RC_SERVFAIL); }   // table full
+  if (cli == CLIENT_TABLE_FULL) { statLimited++; return sendHeaderOnly(ip, port, RC_SERVFAIL); }
   if (cli < 0) { statLimited++; return; }        // over the rate: drop, the client asks again later
   if ((_buf[2] >> 3) & 0x0F) return sendHeaderOnly(ip, port, RC_NOTIMP);   // UPDATE, NOTIFY... unsupported
   if (rd16(_buf + 4) != 1) return sendHeaderOnly(ip, port, RC_FORMERR);    // exactly one question
@@ -452,11 +454,6 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   const uint16_t qclass = rd16(_buf + off + 2);
   int qEnd = off + 4;                            // end of the question section
   bool opt = DnsWire::hasOpt(_buf, len, qEnd);
-  // Cache key flags: EDNS present, DO, CD. Only class IN and well-formed queries use the cache.
-  bool eOpt, eDo;
-  uint8_t cf = CF_NONE;
-  if (qclass == DNS_RRCLASS_IN && DnsWire::ednsInfo(_buf, len, qEnd, eOpt, eDo))
-    cf = (eOpt ? CF_OPT : 0) | (eDo ? CF_DO : 0) | ((_buf[3] & 0x10) ? CF_CD : 0);
 
   statTotal++;
   // Local names get a local answer, with the filter on or off: they must not go to the Internet
@@ -467,6 +464,12 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
     return sendReply(qEnd, qtype, ip, port, loc == DnsWire::LOCAL_NXDOMAIN ? RC_NXDOMAIN : RC_OK, opt,
                      (int)zone, loc == DnsWire::LOCAL_LOOPBACK ? ADDR_LOOP : ADDR_NONE);
   }
+  // Cache key flags: EDNS present, DO, CD. Only class IN and well-formed queries use the cache.
+  // Computed only now: a local-zone reply (above) never reaches the cache, so cf there is unused.
+  bool eOpt, eDo;
+  uint8_t cf = CF_NONE;
+  if (qclass == DNS_RRCLASS_IN && DnsWire::ednsInfo(_buf, len, qEnd, eOpt, eDo))
+    cf = (eOpt ? CF_OPT : 0) | (eDo ? CF_DO : 0) | ((_buf[3] & 0x10) ? CF_CD : 0);
   // Computed once and reused below: the preset-list lookup (for its full-name probe) and,
   // for ordinary traffic, the answer-cache key. Hashing twice doubled the CPU cost of a query
   // that nothing blocks, which is the common case.
@@ -676,12 +679,12 @@ void DnsFilter::forward(int len, const Ask &a) {
   if (!p.len) p.state = WAIT2;                   // the slot cannot send it again: one server only
   if (sendUp(p, p.srv1, _buf, len)) {
     statForwarded++;
-    p.bad |= 4;
+    p.bad |= SRV1_SENT;
     return;
   }
   // Could not send (no route): the next step at once, so the client does not wait
   if (p.srv1 == prim && (uint32_t)p.srv2) primaryMiss(now);
-  p.bad |= 1;
+  p.bad |= SRV1_BAD;
   escalate(p);
 }
 
@@ -695,7 +698,7 @@ void DnsFilter::handleUpstreamReply(int fd, int len, IPAddress from, uint16_t po
   // from == srv1/srv2 is not enough: the matching ASK bit proves we actually sent that server
   // the query (escalate() can set WAIT2, or pick srv1, before a send to it ever succeeds).
   if (!p || fd != p->fd || port != DNS_SERVER_PORT || !(_buf[2] & DNS_FLAG1_RESPONSE) ||
-      !((from == p->srv1 && (p->bad & 4)) || (from == p->srv2 && (p->bad & 8))) ||
+      !((from == p->srv1 && (p->bad & SRV1_SENT)) || (from == p->srv2 && (p->bad & SRV2_SENT))) ||
       !DnsWire::questionKey(_buf, len, qEnd, h48, qtype, qclass) || h48 != p->h48 || qtype != p->qtype ||
       qclass != p->qclass) {
     // A late answer for a slot freed moments ago (the other server just answered first): a normal
@@ -705,21 +708,18 @@ void DnsFilter::handleUpstreamReply(int fd, int len, IPAddress from, uint16_t po
         freedMatch(fd, from, rd16(_buf), h48, qtype, qclass))
       return;
     statSpoof++;                                 // a late, broken or forged answer: drop it
-    const uint32_t now = millis();
-    if (!_spoofLogMs || now - _spoofLogMs >= LOG_EVERY_MS) {
-      _spoofLogMs = now | 1;
+    if (every(_spoofLogMs, millis(), LOG_EVERY_MS))
       LOGW("dns", "dropped upstream packet from %s:%u (%u in total)", from.toString().c_str(), (unsigned)port,
            (unsigned)statSpoof);
-    }
     return;
   }
   if ((uint32_t)from == _upstream.load()) primaryAnswered();
   // SERVFAIL or REFUSED: ask the other server, or wait for it. Pass it on when both failed.
   const uint8_t rc = _buf[3] & 0x0F;
   if ((rc == RC_SERVFAIL || rc == RC_REFUSED) && (uint32_t)p->srv2 && p->len) {
-    p->bad |= from == p->srv1 ? 1 : 2;
+    p->bad |= from == p->srv1 ? SRV1_BAD : SRV2_BAD;
     if (p->state == WAIT1) return escalate(*p);
-    if ((p->bad & 3) != 3) return;               // bits 0+1 only: both servers answered bad
+    if ((p->bad & (SRV1_BAD | SRV2_BAD)) != (SRV1_BAD | SRV2_BAD)) return;   // both servers answered bad
   }
   portENTER_CRITICAL(&_statMux);
   statUpMs += millis() - p->t0;
@@ -786,7 +786,7 @@ bool DnsFilter::cacheAnswer(uint64_t h48, uint16_t qtype, uint8_t cf, int qEnd, 
   const uint32_t age = (millis() - h->storedMs) / 1000;
   // The stored packet passed walkRRs at cacheStore time and is never changed meanwhile: the
   // validating walk of rewriteTtls would only repeat work already done.
-  DnsWire::rewriteTtlsFast(_buf, len, stale ? 0 : age, stale ? STALE_TTL : h->life);
+  DnsWire::rewriteTtls(_buf, len, stale ? 0 : age, stale ? STALE_TTL : h->life, false);
   if (stale) statStale++;
   sendTo(_buf, len, ip, port);
   return true;

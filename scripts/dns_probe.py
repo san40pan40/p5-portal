@@ -21,9 +21,10 @@
 # slowexport: read an HTTP page very slowly and send queries at the same time.
 # It asks only blocked names: the board answers them itself, so the upstream speed does not count.
 # Every answer must come in less than --limit ms. A slow web client must not stop DNS.
+# The panel password (blackhole, spray, burst, slowexport: they call the web API) comes from
+# --pass or from the environment variable P5_PASS, same as dev.py.
 # Exit code 1: a check failed.
 import argparse
-import json
 import os
 import random
 import select
@@ -33,7 +34,10 @@ import sys
 import time
 import re
 import urllib.parse
-import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dev   # same scripts/ dir: reuse its DNS answer walk and its authenticated HTTP helpers
 
 BLACKHOLE = "192.0.2.1"                           # TEST-NET-1: nobody answers
 SPRAY_IP = bytes([6, 6, 6, 6])                   # the address in the forged answers
@@ -57,43 +61,35 @@ def forged_reply(qid, name, qtype=1):
     return hdr + q[12:] + struct.pack(">HHHIH", 0xC00C, 1, 1, 60, 4) + SPRAY_IP
 
 
+def walk_answers(pkt):
+    """Yields (rtype, ttl, rdata) for each answer record of one question, after the question.
+    Shared by answer_ips and answer_ttls below; reuses dev.skip_name for the name skip instead
+    of a second hand-written copy of it. Raises on a malformed packet; the callers below turn
+    that into an empty result, same as before.
+    """
+    an = struct.unpack(">H", pkt[6:8])[0]
+    i = dev.skip_name(pkt, 12) + 4             # past the one question (name + qtype + qclass)
+    for _ in range(an):
+        i = dev.skip_name(pkt, i)
+        rtype, _cls, ttl, rdlen = struct.unpack(">HHIH", pkt[i:i + 10])
+        i += 10
+        yield rtype, ttl, pkt[i:i + rdlen]
+        i += rdlen
+
+
 def answer_ips(pkt):
-    """The A record addresses of an answer to one question (no compression in the question)."""
+    """The A record addresses of an answer to one question."""
     try:
-        an = struct.unpack(">H", pkt[6:8])[0]
-        off = 12
-        while pkt[off]:
-            off += 1 + pkt[off]
-        off += 5
-        ips = []
-        for _ in range(an):
-            off += 2 if pkt[off] & 0xC0 == 0xC0 else pkt.index(0, off) + 1 - off
-            rtype, _cls, _ttl, rdlen = struct.unpack(">HHIH", pkt[off:off + 10])
-            off += 10
-            if rtype == 1 and rdlen == 4:
-                ips.append(pkt[off:off + 4])
-            off += rdlen
-        return ips
-    except (IndexError, ValueError, struct.error):
+        return [rdata for rtype, _ttl, rdata in walk_answers(pkt) if rtype == 1 and len(rdata) == 4]
+    except (IndexError, struct.error):
         return []
 
 
 def answer_ttls(pkt):
-    """The TTLs of the answer records (no compression in the question)."""
+    """The TTLs of the answer records."""
     try:
-        an = struct.unpack(">H", pkt[6:8])[0]
-        off = 12
-        while pkt[off]:
-            off += 1 + pkt[off]
-        off += 5
-        ttls = []
-        for _ in range(an):
-            off += 2 if pkt[off] & 0xC0 == 0xC0 else pkt.index(0, off) + 1 - off
-            _t, _c, ttl, rdlen = struct.unpack(">HHIH", pkt[off:off + 10])
-            ttls.append(ttl)
-            off += 10 + rdlen
-        return ttls
-    except (IndexError, ValueError, struct.error):
+        return [ttl for _rtype, ttl, _rdata in walk_answers(pkt)]
+    except (IndexError, struct.error):
         return []
 
 
@@ -128,14 +124,10 @@ def cmd_ttl(a):
     return ok
 
 
-def counters(ip):
+def counters(ip, auth):
     """(limited, spoof) from /api/status, or None if the page does not answer."""
-    try:
-        with urllib.request.urlopen(f"http://{ip}/api/status", timeout=5) as r:
-            j = json.load(r)
-        return j.get("limited", 0), j.get("spoof", 0)
-    except (OSError, ValueError):
-        return None
+    j = dev.get_json("/api/status", ip=ip, auth=auth)
+    return (j.get("limited", 0), j.get("spoof", 0)) if j else None
 
 
 def delta(before, after):
@@ -226,11 +218,11 @@ def fmt(ans, to, p50, p99):
 
 
 def cmd_burst(a):
-    before = counters(a.ip)
+    before = counters(a.ip, a.auth)
     p = Prober(a.ip, BLOCKED if a.local else NAMES)
     p.run(a.count, None if a.at_once else a.rate)
     ans, to, p50, p99 = p.result()
-    after = counters(a.ip)
+    after = counters(a.ip, a.auth)
     print(f"BURST{' at once' if a.at_once else ''} " + fmt(ans, to, p50, p99) + "; " + delta(before, after) +
           f"; panel {'ok' if after is not None else 'NO ANSWER'}")
     if a.at_once:                                # the rate limit and the socket queue drop part
@@ -239,7 +231,7 @@ def cmd_burst(a):
 
 
 def cmd_spray(a):
-    before = counters(a.ip)
+    before = counters(a.ip, a.auth)
     q = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     q.setblocking(False)
     f = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -289,7 +281,7 @@ def cmd_spray(a):
         time.sleep(0.05)
     q.close()
     f.close()
-    after = counters(a.ip)
+    after = counters(a.ip, a.auth)
     print(f"SPRAY real {real}, forged {forged}, no answer {len(sent)}; " + delta(before, after))
     return forged == 0 and real > 0 and before is not None and after is not None and after[1] > before[1]
 
@@ -334,39 +326,37 @@ def cmd_slowexport(a):
     return ok
 
 
-def get_upstream(ip):
+def get_upstream(ip, auth):
     """The upstream from the /dns page (the value of the "up" field)."""
-    with urllib.request.urlopen(f"http://{ip}/dns", timeout=10) as r:
-        m = re.search(r"name=up value='([0-9.]+)'", r.read().decode("utf-8", "replace"))
+    _code, _hd, body = dev.request("/dns", ip=ip, auth=auth, timeout=10)
+    m = re.search(r"name=up value='([0-9.]+)'", body.decode("utf-8", "replace"))
     if not m:
         raise RuntimeError("no upstream field on /dns")
     return m.group(1)
 
 
-def set_upstream(ip, up):
+def set_upstream(ip, auth, up):
     """The same POST as the Save button on /dns."""
     data = urllib.parse.urlencode({"up": up}).encode()
-    with urllib.request.urlopen(urllib.request.Request(f"http://{ip}/dns/upstream", data=data), timeout=10):
-        pass
+    dev.request("/dns/upstream", data=data, ip=ip, auth=auth, timeout=10)
 
 
-def status(ip):
-    with urllib.request.urlopen(f"http://{ip}/api/status", timeout=5) as r:
-        return json.load(r)
+def status(ip, auth):
+    return dev.get_json("/api/status", ip=ip, auth=auth)
 
 
 def cmd_blackhole(a):
-    old = get_upstream(a.ip)
+    old = get_upstream(a.ip, a.auth)
     print(f"upstream {old} -> {BLACKHOLE}")
     try:
-        set_upstream(a.ip, BLACKHOLE)
-        st0 = status(a.ip)
+        set_upstream(a.ip, a.auth, BLACKHOLE)
+        st0 = status(a.ip, a.auth) or {}
         p = Prober(a.ip)
         p.run(a.count, a.rate)
-        st1 = status(a.ip)
+        st1 = status(a.ip, a.auth) or {}
     finally:
-        set_upstream(a.ip, old)
-        print(f"upstream restored: {get_upstream(a.ip)}")
+        set_upstream(a.ip, a.auth, old)
+        print(f"upstream restored: {get_upstream(a.ip, a.auth)}")
     lat = [(p.answers[i] - t) * 1000 if i in p.answers else None for i, t in p.sent.items()]
     ms = lambda v: "-" if v is None else f"{v:.0f}"
     late = [v for v in lat[len(lat) // 2:] if v is not None]
@@ -374,13 +364,16 @@ def cmd_blackhole(a):
     print("first 12 answers (ms): " + " ".join(ms(v) for v in lat[:12]))
     print(f"BLACKHOLE " + fmt(ans, to, p50, p99) + f"; second half p50 {ms(percentile(late, 50))} ms; "
           f"fallback +{st1.get('fallback', 0) - st0.get('fallback', 0)}, primary down {st1.get('pdown')}")
-    return to == 0 and st1.get("pdown") == 1 and get_upstream(a.ip) == old
+    return to == 0 and st1.get("pdown") == 1 and get_upstream(a.ip, a.auth) == old
 
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="DNS load probes for the board")
     ap.add_argument("cmd", choices=["burst", "slowexport", "spray", "blackhole", "ttl"])
     ap.add_argument("--ip", default=os.environ.get("P5_IP", "192.168.50.62"))
+    ap.add_argument("--pass", dest="password", default=os.environ.get("P5_PASS", ""),
+                    help="panel password (default: env P5_PASS)")
+    ap.add_argument("--user", default="admin", help="panel login, used with --pass (default admin)")
     ap.add_argument("--count", type=int, default=200, help="burst: queries")
     ap.add_argument("--rate", type=float, default=None, help="queries per second (burst 40, slowexport 20)")
     ap.add_argument("--local", action="store_true", help="burst: blocked names only (answered by the board)")
@@ -397,6 +390,7 @@ def parse_args(argv=None):
         a.rate = {"burst": 40.0, "blackhole": 10.0}.get(a.cmd, 20.0)
     if a.rate <= 0 or a.count <= 0:
         ap.error("--rate and --count must be above 0")
+    a.auth = dev.basic_auth(a.user, a.password)
     return a
 
 

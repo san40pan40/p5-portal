@@ -103,11 +103,11 @@ private:
 
   static const int RAW_MAX = 320;                 // bytes of a query kept in its raw slot (PSRAM)
   enum State : uint8_t { FREE, WAIT1, WAIT2 };    // WAIT1: only srv1 asked; WAIT2: both asked (or no srv2)
+  // Bits of Pending::bad: which server answered SERVFAIL/REFUSED, which was actually sent the query.
+  enum SendState : uint8_t { SRV1_BAD = 1, SRV2_BAD = 2, SRV1_SENT = 4, SRV2_SENT = 8 };
   struct Pending {                                // a query waiting for the upstream answer
     State     state = FREE;
-    // bit 0: srv1, bit 1: srv2 answered SERVFAIL or REFUSED
-    // bit 2: srv1 was actually sent the query, bit 3: srv2 was actually sent the query
-    uint8_t   bad = 0;
+    uint8_t   bad = 0;                            // SendState bits (SRV1_BAD, SRV2_BAD, SRV1_SENT, SRV2_SENT)
     uint16_t  newId = 0, origId = 0;
     IPAddress ip;                                 // client
     uint16_t  port = 0;
@@ -161,7 +161,9 @@ private:
   void closeDrain();                              // closes the drain socket
   void expire(uint32_t now);
   bool allowedSource(IPAddress ip) const;         // AP subnet or home subnet
-  int  clientSlot(uint32_t ip, uint32_t now);     // -1 = over its own rate limit; -2 = table full
+  // Negative return of clientSlot(): its own rate limit, or the whole table is full (SERVFAIL).
+  static constexpr int CLIENT_RATE_LIMITED = -1, CLIENT_TABLE_FULL = -2;
+  int  clientSlot(uint32_t ip, uint32_t now);     // CLIENT_RATE_LIMITED, CLIENT_TABLE_FULL, else a slot index
   void release(Pending &p);
   // True if (fd, from, id, qkey) matches a slot freed within FREED_VALID_MS
   bool freedMatch(int fd, IPAddress from, uint16_t id, uint64_t h48, uint16_t qtype, uint16_t qclass) const;

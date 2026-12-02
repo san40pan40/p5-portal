@@ -1,5 +1,5 @@
 // Unit tests of the DnsWire reply helpers (dns_wire.h):
-// skipName, questionKey, walkRRs, rewriteTtls, rewriteTtlsFast, negTtl, ednsInfo.
+// skipName, questionKey, walkRRs, rewriteTtls, negTtl, ednsInfo.
 #include <unity.h>
 #include <cstring>
 #include <vector>
@@ -258,20 +258,20 @@ static void test_rewrite_ttls() {
   TEST_ASSERT_EQUAL_UINT32(300, ttlAt(n, 55));               // SOA MINIMUM is data, not a TTL
 }
 
-// rewriteTtlsFast (used only for a known-valid cache-hit packet) must change TTLs exactly like
-// the checked rewriteTtls, for every case above.
+// rewriteTtls(..., false) (used only for a known-valid cache-hit packet) must change TTLs exactly
+// like rewriteTtls(..., true), for every case above.
 static void test_rewrite_ttls_fast_matches_checked() {
   struct Case { uint32_t age, cap; };
   const Case cases[] = { {100, 86400}, {10, 60}, {300, 86400}, {5000, 86400}, {0, 86400} };
   for (const Case &c : cases) {
     Bytes checked = replyA(), fast = replyA();
-    TEST_ASSERT_TRUE(DnsWire::rewriteTtls(checked.data(), (int)checked.size(), c.age, c.cap));
-    DnsWire::rewriteTtlsFast(fast.data(), (int)fast.size(), c.age, c.cap);
+    TEST_ASSERT_TRUE(DnsWire::rewriteTtls(checked.data(), (int)checked.size(), c.age, c.cap, true));
+    TEST_ASSERT_TRUE(DnsWire::rewriteTtls(fast.data(), (int)fast.size(), c.age, c.cap, false));
     TEST_ASSERT_TRUE(checked == fast);
   }
   Bytes checkedN = replyNx(), fastN = replyNx();
-  TEST_ASSERT_TRUE(DnsWire::rewriteTtls(checkedN.data(), (int)checkedN.size(), 600, 86400));
-  DnsWire::rewriteTtlsFast(fastN.data(), (int)fastN.size(), 600, 86400);
+  TEST_ASSERT_TRUE(DnsWire::rewriteTtls(checkedN.data(), (int)checkedN.size(), 600, 86400, true));
+  TEST_ASSERT_TRUE(DnsWire::rewriteTtls(fastN.data(), (int)fastN.size(), 600, 86400, false));
   TEST_ASSERT_TRUE(checkedN == fastN);
 }
 

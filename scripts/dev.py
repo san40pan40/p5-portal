@@ -69,9 +69,22 @@ def run_pio(args, keep):
     return r.returncode
 
 
+def basic_auth(user, password):
+    """HTTP Basic auth header value for user/password, or "" if password is empty."""
+    if not password:
+        return ""
+    return "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+
+
 # ---------------------------------------------------------------- HTTP
-def request(path, data=None, headers=None, timeout=5):
-    """Sends one request to the board. Returns (status, headers, body). Status 0: no answer."""
+def request(path, data=None, headers=None, timeout=5, ip=None, auth=None):
+    """Sends one request to a board. ip/auth default to this module's --ip/--pass (set in main()),
+    so another script can import this function and pass its own ip/auth instead.
+    Returns (status, headers, body). Status 0: no answer."""
+    if ip is None:
+        ip = globals()["ip"]
+    if auth is None:
+        auth = globals()["auth"]
     h = dict(headers or {})
     if auth:
         h["Authorization"] = auth
@@ -87,8 +100,8 @@ def request(path, data=None, headers=None, timeout=5):
         return 0, {}, b""
 
 
-def get_json(path):
-    code, _, body = request(path)
+def get_json(path, ip=None, auth=None):
+    code, _, body = request(path, ip=ip, auth=auth)
     if code != 200:
         return None
     try:
@@ -407,8 +420,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="usb: print the pio command, do not run it")
     a = ap.parse_args()
     ip = a.ip
-    if a.password:
-        auth = "Basic " + base64.b64encode(f"{a.user}:{a.password}".encode()).decode()
+    auth = basic_auth(a.user, a.password)
     if a.cmd == "build":
         cmd_build()
     elif a.cmd == "ota":

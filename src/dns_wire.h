@@ -34,14 +34,13 @@ inline bool parseName(const uint8_t *b, int len, int &off, char *out, size_t &n)
   return false;
 }
 
-// True if name is zone itself or a name under zone. at = offset of zone in name.
+// True if name is zone itself or a name under zone. zlen = strlen(zone) (caller-supplied, so a
+// fixed zone string need not be re-measured on every call). at = offset of zone in name.
 // The text offset is also the offset in the wire form of the name.
-inline bool under(const char *name, size_t n, const char *zone, size_t &at) {
-  size_t z = 0;
-  while (zone[z]) z++;
-  if (n < z || memcmp(name + n - z, zone, z) != 0) return false;
-  if (n > z && name[n - z - 1] != '.') return false;
-  at = n - z;
+inline bool under(const char *name, size_t n, const char *zone, size_t zlen, size_t &at) {
+  if (n < zlen || memcmp(name + n - zlen, zone, zlen) != 0) return false;
+  if (n > zlen && name[n - zlen - 1] != '.') return false;
+  at = n - zlen;
   return true;
 }
 
@@ -52,15 +51,25 @@ enum Local : uint8_t { LOCAL_NONE, LOCAL_NXDOMAIN, LOCAL_LOOPBACK, LOCAL_NODATA 
 // RFC 6303 private reverse zones and home.arpa -> NXDOMAIN, localhost -> loopback,
 // _dns.resolver.arpa (RFC 9462) -> NODATA.
 inline Local localZone(const char *name, size_t n, size_t &zone) {
-  static const char *const NX[] = {
-    "10.in-addr.arpa", "168.192.in-addr.arpa", "254.169.in-addr.arpa", "127.in-addr.arpa",
-    "d.f.ip6.arpa", "8.e.f.ip6.arpa", "9.e.f.ip6.arpa", "a.e.f.ip6.arpa", "b.e.f.ip6.arpa",
-    "home.arpa",
+  // Each zone string paired with its length, computed once at compile time (sizeof, not strlen).
+  struct Zone { const char *s; uint8_t len; };
+  static const Zone NX[] = {
+    {"10.in-addr.arpa", sizeof("10.in-addr.arpa") - 1},
+    {"168.192.in-addr.arpa", sizeof("168.192.in-addr.arpa") - 1},
+    {"254.169.in-addr.arpa", sizeof("254.169.in-addr.arpa") - 1},
+    {"127.in-addr.arpa", sizeof("127.in-addr.arpa") - 1},
+    {"d.f.ip6.arpa", sizeof("d.f.ip6.arpa") - 1},
+    {"8.e.f.ip6.arpa", sizeof("8.e.f.ip6.arpa") - 1},
+    {"9.e.f.ip6.arpa", sizeof("9.e.f.ip6.arpa") - 1},
+    {"a.e.f.ip6.arpa", sizeof("a.e.f.ip6.arpa") - 1},
+    {"b.e.f.ip6.arpa", sizeof("b.e.f.ip6.arpa") - 1},
+    {"home.arpa", sizeof("home.arpa") - 1},
   };
-  for (const char *z : NX)
-    if (under(name, n, z, zone)) return LOCAL_NXDOMAIN;
+  for (const Zone &z : NX)
+    if (under(name, n, z.s, z.len, zone)) return LOCAL_NXDOMAIN;
   size_t at;
-  if (under(name, n, "172.in-addr.arpa", at) && at >= 3 && name[at - 1] == '.') {
+  static constexpr size_t ARPA172_LEN = sizeof("172.in-addr.arpa") - 1;
+  if (under(name, n, "172.in-addr.arpa", ARPA172_LEN, at) && at >= 3 && name[at - 1] == '.') {
     // 16.172.in-addr.arpa .. 31.172.in-addr.arpa: the label before must be "16".."31"
     const size_t s = at - 3;
     const char a = name[s], b = name[s + 1];
@@ -69,7 +78,8 @@ inline Local localZone(const char *name, size_t n, size_t &zone) {
       if (v >= 16 && v <= 31) { zone = s; return LOCAL_NXDOMAIN; }
     }
   }
-  if (under(name, n, "localhost", zone)) return LOCAL_LOOPBACK;
+  static constexpr size_t LOCALHOST_LEN = sizeof("localhost") - 1;
+  if (under(name, n, "localhost", LOCALHOST_LEN, zone)) return LOCAL_LOOPBACK;
   if (n == 18 && memcmp(name, "_dns.resolver.arpa", 18) == 0) { zone = 5; return LOCAL_NODATA; }
   return LOCAL_NONE;
 }
@@ -77,9 +87,14 @@ inline Local localZone(const char *name, size_t n, size_t &zone) {
 // Canary names that tell a client to use the system DNS: the Firefox DoH canary
 // and the iCloud Private Relay names. The filter answers them with NXDOMAIN.
 inline bool isCanary(const char *name, size_t n) {
-  static const char *const C[] = { "use-application-dns.net", "mask.icloud.com", "mask-h2.icloud.com" };
-  for (const char *c : C)
-    if (strlen(c) == n && memcmp(name, c, n) == 0) return true;
+  struct Canary { const char *s; uint8_t len; };
+  static const Canary C[] = {
+    {"use-application-dns.net", sizeof("use-application-dns.net") - 1},
+    {"mask.icloud.com", sizeof("mask.icloud.com") - 1},
+    {"mask-h2.icloud.com", sizeof("mask-h2.icloud.com") - 1},
+  };
+  for (const Canary &c : C)
+    if (c.len == n && memcmp(name, c.s, n) == 0) return true;
   return false;
 }
 
@@ -179,23 +194,13 @@ inline bool walkRRs(const uint8_t *b, int len, F &&fn) {
 
 // Set each record TTL to max(min(ttl, cap) - age, 1). The OPT pseudo-record keeps its TTL field
 // (it holds the EDNS flags). A TTL with the top bit set counts as 0 (RFC 2181).
-// The function checks the packet first: on false it changes no byte.
-inline bool rewriteTtls(uint8_t *b, int len, uint32_t age, uint32_t cap) {
-  if (!walkRRs(b, len, [](Section, uint16_t, int, int, uint16_t) {})) return false;
+// validate = true checks the packet first (a malformed one is left unchanged, returns false).
+// validate = false skips that walk: use it only for a cache hit, where the stored packet already
+// passed the validating walk at store time and is never changed in between, so re-checking it on
+// this hot path is redundant work. Always returns true then.
+inline bool rewriteTtls(uint8_t *b, int len, uint32_t age, uint32_t cap, bool validate = true) {
+  if (validate && !walkRRs(b, len, [](Section, uint16_t, int, int, uint16_t) {})) return false;
   return walkRRs(b, len, [&](Section, uint16_t type, int ttlOff, int, uint16_t) {
-    if (type == TYPE_OPT) return;
-    uint32_t t = rd32(b + ttlOff);
-    if (t & 0x80000000u) t = 0;
-    if (t > cap) t = cap;
-    wr32(b + ttlOff, t > age ? t - age : 1);
-  });
-}
-
-// Same as rewriteTtls, but walks the packet once and rewrites as it goes, with no validation.
-// Use it only for a cache hit: the stored packet already passed walkRRs at store time and is
-// never changed in between, so the checked walk of rewriteTtls is redundant work on a hot path.
-inline void rewriteTtlsFast(uint8_t *b, int len, uint32_t age, uint32_t cap) {
-  walkRRs(b, len, [&](Section, uint16_t type, int ttlOff, int, uint16_t) {
     if (type == TYPE_OPT) return;
     uint32_t t = rd32(b + ttlOff);
     if (t & 0x80000000u) t = 0;
