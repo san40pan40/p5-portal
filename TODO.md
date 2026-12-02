@@ -38,8 +38,10 @@ Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 ### Release v0.3.0
 - [x] README, CHANGELOG. [ ] Tag **v0.3.0** (the user pushes it or gives the OK).
 
-### Release v0.4.0
-- [x] Batch 7, Wi-Fi TX power (Normal / Auto / Low). [ ] README, CHANGELOG, ask the user, tag **v0.4.0**.
+### Release v0.4.0 (done, tag pushed and published)
+- [x] Batch 7, Wi-Fi TX power (Normal / Auto / Low). README, CHANGELOG, tag **v0.4.0** pushed and released.
+- [x] `/code-review` on the whole DNS engine (batches 5-7): 9 findings, 2 of them real silent-drop bugs. Fixed.
+- [x] `/simplify` on the same diff: 10 findings (duplication, timers, a bitfield, per-query strlen). Fixed.
 
 ### Batch 8. Devices and per-device access
 Files: new `devices.*`, new `web/page_devices.cpp`, `anti_bypass.*`, `dns_filter.*`, `app_config.*`, `web/page_dns.cpp`, `web/page_status.cpp`, `web/page_guard.cpp`.
