@@ -7,9 +7,6 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 ## [Unreleased]
 
-### Fixed
-- DNS no longer silently drops a query under heavy load: a client whose query is evicted from a full queue, or that finds no free slot at all, now gets SERVFAIL instead of no answer.
-
 ## [0.4.0] - 2026-11-29
 
 ### Added
@@ -31,6 +28,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 ### Fixed
 - The board no longer counts a late answer as spoofed when it arrives just after the other server already answered the same query.
+- DNS no longer silently drops a query under heavy load. A query evicted from a full queue, or one that finds no free slot at all, now gets SERVFAIL instead of no answer.
 
 ### Security
 - DNS queries to the upstream go out from 4 random source ports. Each port changes every 60 seconds.
