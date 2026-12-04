@@ -541,7 +541,10 @@ struct RuleImport : Upload {
     l.importBegin(server.arg("replace") == "1"); // form fields before the file are already parsed
     return true;
   }
-  void data(const uint8_t *buf, size_t len) override { l.importData(buf, len); }
+  size_t maxBytes() override { return 8 * 1024 * 1024; }   // parsed as a stream: only the time limit counts
+  void data(const uint8_t *buf, size_t len) override {
+    if (!l.limitHit()) l.importData(buf, len);     // at the limit the rest of the file is read but not parsed
+  }
   void end(bool ab) override {
     aborted = ab;
     if (ab) l.importAbort();                     // a partial file must not replace the saved list
@@ -553,7 +556,6 @@ struct RuleImport : Upload {
     ran = aborted = false;
     if (!wasRun) return redirectMsg(page, T(RULES_NONE_ADDED));
     if (wasAborted) return redirectMsg(page, T(IMP_ABORTED));
-    if (l.importNoMem()) return redirectMsg(page, T(IMP_NOMEM));
     String m = T(IMP_ADDED) + String(l.importAdded()) + T(IMP_SKIPPED) + String(l.importSkipped());
     if (l.limitHit()) m += T(RULES_LIMIT);
     if (l.importAdded()) m += notSaved(l);

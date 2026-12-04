@@ -11,7 +11,7 @@ Work in batches. One batch = one coder run (or a few, in order), one review, one
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7. The next release comes after the final polish.
 
-Status on 2026-12-04: Batch 10 is in progress. Flash is at 89.6 %. Next: the review fixes, then the heat test, then the board tests with the user.
+Status on 2026-12-04: Batch 10 is in progress. Flash is at 89.6 %. Next: flash the board and run the open board checks, then the heat test, then the board tests with the user.
 
 ### Batch 8. Devices and per-device access — done 2026-12-04
 Not tested with a phone on the AP yet. Manual test (the user, a phone on the AP):
@@ -39,12 +39,10 @@ Use p5-architect for the analysis and p5-coder for the fixes. Measure before and
   Add a "Power mode" setting (Performance / Auto / Eco) only if a setup gives at least 5 °C less without a speed loss.
   Optional (user): the board surface temperature (IR thermometer) and the current (USB meter).
 - [ ] Memory: at 60 s after boot: heap 209 KB free (minimum 136 KB), largest block 108 KB, PSRAM 1.2 MB free. Stack left: loop 4.5 KB, dns 3.1 KB, netcheck 1.9 KB. Next: read the 6 h log line after 24 h and compare.
-- [ ] Review fixes from the Batch 10 review (2026-12-04). The checks need the board:
-  - `app_network.cpp:307-309`, `:325`: `startScan()` and `reselect` set `s_planned` also when no join runs. Set it only while a join runs. Clear it on the scan-done path before `pickAndConnect`.
-  - `web.h:38`, `web.cpp:190`: the 256 KB upload cap stops large hosts files. In `RuleImport`, allow a large size and stop `data()` after `limitHit()`, as before.
-  - `rule_list.cpp:79-86`: a replace import that does not fit next to the old list ends in `IMP_NOMEM`. Fall back to the old in-place replace.
-  - `app_board.cpp:30`: `millis() > LED_DARK_AFTER` wraps after 49.7 days. Use a latch.
-  - `net_fetch.cpp:167-171`: call `fsChanged()` after `LittleFS.remove` on the E_SPACE path.
+- [x] Review fixes from the Batch 10 review: built and tested on the Mac, not on the board yet. Check on the board:
+  - [ ] A large hosts file imports 5000 rules and shows the limit message (no 413).
+  - [ ] A replace import with low heap replaces the list and does not fail.
+  - [ ] A scan during a join, then a real join failure: the log and the Status page show the failure.
 - [ ] Stability: 24 h soak test with clients (uplink loss, upstream DNS down, roaming, OTA). Check watchdog resets and crash logs. Test serve-stale: disconnect the home router from the internet.
 - [x] Security: upload time and size limits, server-side field checks, Basic auth only. CSRF check and login rate limit were already there.
 - [x] Flash wear: NVS skips equal values. One rule change rewrites one LittleFS file. This is one write per click, so no debounce.

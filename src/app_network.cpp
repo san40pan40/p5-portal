@@ -305,7 +305,7 @@ bool startScan() {
   // A connect attempt in progress blocks scanning: stop it (not a drop — we are not
   // connected). The finished scan picks a network again.
   if (!s_staConnected && settings.netCount && (WiFi.getMode() & WIFI_MODE_STA)) {
-    s_planned = true;                               // the event handler ignores this one disconnect
+    if (joining()) s_planned = true;                // the event handler ignores this one disconnect
     WiFi.disconnect(false, false, 0);
   }
   if (WiFi.scanNetworks(true, false, false, SCAN_CH_MS) == WIFI_SCAN_RUNNING) {
@@ -476,6 +476,7 @@ void loop() {
       collectScan(n);
     }
     WiFi.scanDelete();
+    if (!s_staConnected) s_planned = false;         // no disconnect came for our stop: do not keep the flag
     if (settings.netCount) {
       if (!s_staConnected) pickAndConnect();
       else {

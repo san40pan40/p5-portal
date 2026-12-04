@@ -44,7 +44,6 @@ X(IMP_HINT,          "A text file: one domain per line, hosts format (<code>0.0.
 X(IMP_ADDED,         "Import: added ")
 X(IMP_SKIPPED,       ", skipped ")
 X(IMP_ABORTED,       "Import aborted, the list is unchanged")
-X(IMP_NOMEM,         "Import stopped: not enough free memory to replace the list. The old list stays. Clear the list first, or use Add.")
 X(RULE_REMOVED,      "Removed: ")
 X(RULE_NOT_FOUND,    "Rule not found")
 

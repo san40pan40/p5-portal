@@ -66,6 +66,7 @@ public:
   // RuleList builds a new set apart and swaps it in under one short lock.
   void swapRules(RuleCore &o);
   void copyImportCounts(const RuleCore &o) { _impAdded = o._impAdded; _impSkipped = o._impSkipped; }
+  void setImportCounts(int added, int skipped) { _impAdded = added; _impSkipped = skipped; }
 
 protected:
   bool insert(const std::string &rule, bool heapFloor = true);   // into _set and, if needed, _wild

@@ -25,7 +25,8 @@ The release workflow copies the section of a version into the notes of its GitHu
 ### Fixed
 - A manual scan while the board joins a network no longer shows a failed join ("left (8)") on the Status page.
 - Tx power Auto: with no client connected, the board uses full power, so a new device at the edge of the range can join.
-- A replace import or a list reload no longer shows the DNS filter an empty or partial list. The board builds the new list apart and swaps it in at once. A replace needs free memory for the old and the new list. When it does not fit, the old list stays and a message tells you.
+- A replace import or a list reload no longer shows the DNS filter an empty or partial list. The board builds the new list apart and swaps it in at once. If memory is short for both lists, the new rules replace the old list while the file loads.
+- Rule import: a large hosts or AdBlock file is no longer refused. The list takes the first 5000 rules, as before.
 - An upload (firmware or rule list) stops after 60 s or when the file is too large. A slow client can no longer hold the web server.
 - The panel rejects a device access mode above 255, a device name over 96 bytes and a rule text over 16 KB.
 - The Status page and the log now show a failed join to the router, for example a wrong password. The text is "wrong password?", "not found", or the reason. The Settings list marks the network to fix.

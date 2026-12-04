@@ -57,7 +57,6 @@ int RuleList::add(const String &text) {
 
 void RuleList::importBegin(bool replace) {
   _stage.reset();
-  _impNoMem = false;
   if (replace) {                                 // new set apart; the live list stays until importEnd
     _stage.reset(new RuleCore());
     _stage->importBegin(false);
@@ -70,6 +69,17 @@ void RuleList::importBegin(bool replace) {
 void RuleList::importData(const uint8_t *buf, size_t len) {
   if (_stage) {
     _stage->importData(buf, len);
+    if (_stage->limitHit() && _stage->size() > 0 && _stage->size() < MAX_RULES) {
+      // Free heap ended the parse: there is no room for two lists. Put the new rules in place of
+      // the old list now and parse the rest in place. The list is partial until the import ends.
+      copyImportCounts(*_stage);
+      swapIn(*_stage);                           // the stage now holds the old rules
+      _stage.reset();                            // free them
+      const int added = importAdded(), skipped = importSkipped();
+      DnsLock::Write w;
+      RuleCore::importBegin(false);              // clear the full flag and the line buffer
+      setImportCounts(added, skipped);
+    }
   } else {
     DnsLock::Write w;
     RuleCore::importData(buf, len);
@@ -79,13 +89,8 @@ void RuleList::importData(const uint8_t *buf, size_t len) {
 bool RuleList::importEnd() {
   if (_stage) {
     _stage->importFinish();
-    if (_stage->limitHit() && _stage->size() < MAX_RULES) {
-      _impNoMem = true;                          // free heap ended the parse: a cut list must not replace the old one
-      importReset();                             // the counters of the live set: all zero
-    } else {
-      copyImportCounts(*_stage);
-      if (importAdded()) swapIn(*_stage);        // no valid rule: keep the old list
-    }
+    copyImportCounts(*_stage);
+    if (importAdded()) swapIn(*_stage);          // no valid rule: keep the old list
     _stage.reset();
   } else {
     {

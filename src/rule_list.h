@@ -37,7 +37,6 @@ public:
   std::vector<const std::string *> page(const String &q, size_t &pg, size_t per, size_t &matched) const {
     return RuleCore::page(q.c_str(), pg, per, matched);
   }
-  bool   importNoMem() const { return _impNoMem; } // a replace did not fit next to the old list: nothing changed
   bool   lastSaveOk() const { return _saveOk; }   // false also when a truncated list refused to save
 
 private:
@@ -48,7 +47,6 @@ private:
   const char *const *_defaults;
   size_t             _defaultCount;
   bool               _saveOk = true;
-  bool               _impNoMem = false;
   std::unique_ptr<RuleCore> _stage;               // replace import in progress: the new set
 };
 

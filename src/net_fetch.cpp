@@ -165,6 +165,7 @@ static void runGet(NetworkClient &c, HTTPClient &h) {
   const int len = h.getSize();
   if (len <= 0) return finish(FAILED, E_SIZE);
   LittleFS.remove(s_path);                       // a leftover of a failed attempt
+  fsChanged();                                   // the free space changed
   if ((size_t)len > s_max) {
     char d[12];
     snprintf(d, sizeof(d), "%u", (unsigned)(s_max / 1024));

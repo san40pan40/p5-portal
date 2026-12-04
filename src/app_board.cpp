@@ -27,7 +27,9 @@ static void updateLed() {
   if (millis() - last < 100) return;
   last = millis();
   // LED setting off: the LED works as usual for the first 30 s after boot, then it stays dark
-  const bool dark = !Config::settings.led && millis() > LED_DARK_AFTER;
+  static bool grace = true;                // a latch: millis() wraps after 49.7 days
+  if (grace && millis() > LED_DARK_AFTER) grace = false;
+  const bool dark = !Config::settings.led && !grace;
   int state = dark ? 4 : s_activity == UPDATE ? 3 : !Net::staConnected() ? 0 : !Net::internetOk() ? 1 : 2;
   if (state == s_ledState) return;         // do not rewrite the LED needlessly
   s_ledState = state;
