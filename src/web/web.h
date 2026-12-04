@@ -35,6 +35,7 @@ struct Upload {
   virtual void data(const uint8_t *buf, size_t len) = 0;
   virtual void end(bool aborted) = 0;
   virtual void done() = 0;
+  virtual size_t maxBytes() { return 256 * 1024; }   // the upload stops when the file is larger
 };
 void routeUpload(const char *uri, Upload &u);   // u must stay valid (a static object)
 bool accessOk();              // the single access rule, without sending any response
@@ -61,6 +62,12 @@ void redirectMsg(const char *url, const String &msg);      // 303 + green note o
 void redirectBack(const char *def, const String &msg);     // to ?back= (our pages only) or def
 
 // ---- HTML pieces ----
+// Append all parts to p, one after the other. A part can be a const char*, a String or a number.
+// This makes no temporary String for each "+" of a long chain.
+inline void cat(String &) {}
+template <class A, class... R> inline void cat(String &p, const A &a, const R &...r) { p += a; cat(p, r...); }
+// The same, but it returns the new String
+template <class... A> String join(const A &...a) { String r; cat(r, a...); return r; }
 String esc(const char *s);                       // HTML-escape (domains come from the network)
 inline String esc(const String &s) { return esc(s.c_str()); }
 // Card start: <section class=card ATTRS><h3>title</h3>. The caller closes it with "</section>".

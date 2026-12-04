@@ -40,6 +40,7 @@ static const char *K_GUARD_ON   = "guard_on";
 static const char *K_GUARD_DOH  = "guard_doh_ip";
 static const char *K_NETS       = "nets";    // uplink list; the sta_* / st_* keys are its legacy form
 static const char *K_TXP        = "txp";     // TxPower
+static const char *K_LED        = "led";     // status LED on; no key = on
 static const char *K_DEVS     = "devs";    // remembered devices (devices_blob.h)
 static const char *K_BL         = "bl";      // preset lists: comma-separated ids (only "p5" exists now)
 
@@ -185,6 +186,7 @@ void load() {
   s.webPass = wp.length() ? wp : String(DEFAULT_WEB_PASS);
   if (!s.webUser.length()) s.webUser = DEFAULT_WEB_USER;
   s.txPower = prefs.getUChar(K_TXP, TXP_AUTO);
+  s.led = prefs.getBool(K_LED, true);
   if (s.txPower > TXP_LOW) s.txPower = TXP_AUTO;
 
   // Uplink networks. Older firmware kept one network in sta_* / st_* keys: migrate it once.
@@ -262,6 +264,7 @@ void save() {
   prefs.putBool(K_GUARD_ON, AntiBypass::enabled());
   prefs.putBool(K_GUARD_DOH, AntiBypass::blockDohIps());
   prefs.putUChar(K_TXP, s.txPower);
+  prefs.putBool(K_LED, s.led);
   prefs.end();
 }
 

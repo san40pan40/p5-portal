@@ -18,23 +18,32 @@ namespace Web {
 
 // Field: label text above its control (style.css .f)
 static String field(I18n::Str text, const String &control) {
-  return String("<label class=f><span>") + I18n::t(text) + "</span>" + control + "</label>";
+  String r;
+  cat(r, "<label class=f><span>", I18n::t(text), "</span>", control, "</label>");
+  return r;
 }
 static String checkbox(const char *name, bool on, const char *text) {
-  return String("<label class=cb><input type=checkbox name=") + name + " value=1" + (on ? " checked" : "") + ">" + text + "</label>";
+  String r;
+  cat(r, "<label class=cb><input type=checkbox name=", name, " value=1", on ? " checked" : "", ">", text, "</label>");
+  return r;
 }
 
 // Password input. It never carries the stored value. app.js adds a show/hide button.
 static String passInput(const char *name, const char *extra) {
-  return String("<input name=") + name + " type=password autocomplete=new-password" + extra + ">";
+  String r;
+  cat(r, "<input name=", name, " type=password autocomplete=new-password", extra, ">");
+  return r;
 }
 
 // Stored password: a collapsed "Change password" block with the state tag on its line. app.js (data-x)
 // disables the field while the block is closed and makes it required while it is open. Without JS
 // the field is sent empty and the server keeps the stored password. .pf hides it for an open network.
 static String passChange(const char *state, I18n::Str label, const char *name, const char *len) {
-  return String("<details class=pf><summary>") + T(CF_PASS_CHANGE) + " " + tag(state) + "</summary>" +
-         field(label, passInput(name, (String(" data-x") + len).c_str())) + "</details>";
+  String x(" data-x"), r;
+  x += len;
+  cat(r, "<details class=pf><summary>", T(CF_PASS_CHANGE), " ", tag(state), "</summary>",
+      field(label, passInput(name, x.c_str())), "</details>");
+  return r;
 }
 
 static const char IP_ATTR[] = " inputmode=decimal pattern='((25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1?\\d?\\d)'";
@@ -48,26 +57,35 @@ static void staticFields(String &b, const Config::KnownNet &n, bool live) {
     if (dhcp && (uint32_t)cur) a = cur;
     return (uint32_t)a ? a.toString() : String();
   };
-  b += String("<details") + (n.st.on ? " open" : "") + "><summary>" + T(CF_STATIC_ADV) + "</summary>" +
-       checkbox("st_on", n.st.on, T(CF_STATIC_ON)) +
-       field(I18n::CF_BOARD_IP, String("<input name=st_ip") + IP_ATTR + " placeholder='192.168.1.53' value='" +
-                                    val(n.st.ip, WiFi.localIP()) + "'>") +
-       field(I18n::CF_MASK, String("<input name=st_mask") + IP_ATTR + " value='" + val((uint32_t)n.st.mask ? n.st.mask : IPAddress(255, 255, 255, 0), WiFi.subnetMask()) + "'>") +
-       field(I18n::CF_GW, String("<input name=st_gw") + IP_ATTR + " placeholder='192.168.1.1' value='" +
-                              val(n.st.gw, WiFi.gatewayIP()) + "'>") +
-       "<p class=hint>" + T(CF_STATIC_HINT1) + "<code>" + WiFi.macAddress() + "</code>" + T(CF_STATIC_HINT2) + "</p>" +
-       "<p class=hint>" + T(CF_SECONDARY_HINT) + "</p></details>";
+  cat(b, "<details", n.st.on ? " open" : "", "><summary>", T(CF_STATIC_ADV), "</summary>",
+      checkbox("st_on", n.st.on, T(CF_STATIC_ON)));
+  String f;                                      // one input, wrapped by field()
+  cat(f, "<input name=st_ip", IP_ATTR, " placeholder='192.168.1.53' value='", val(n.st.ip, WiFi.localIP()), "'>");
+  b += field(I18n::CF_BOARD_IP, f);
+  f = "";
+  cat(f, "<input name=st_mask", IP_ATTR, " value='",
+      val((uint32_t)n.st.mask ? n.st.mask : IPAddress(255, 255, 255, 0), WiFi.subnetMask()), "'>");
+  b += field(I18n::CF_MASK, f);
+  f = "";
+  cat(f, "<input name=st_gw", IP_ATTR, " placeholder='192.168.1.1' value='", val(n.st.gw, WiFi.gatewayIP()), "'>");
+  b += field(I18n::CF_GW, f);
+  cat(b, "<p class=hint>", T(CF_STATIC_HINT1), "<code>", WiFi.macAddress(), "</code>", T(CF_STATIC_HINT2), "</p>",
+      "<p class=hint>", T(CF_SECONDARY_HINT), "</p></details>");
 }
 
-static String saveActions() { return String("<div class=actions><button>") + T(SAVE) + "</button></div>"; }
+static String saveActions() {
+  String r;
+  cat(r, "<div class=actions><button>", T(SAVE), "</button></div>");
+  return r;
+}
 
 // Known networks card. Saved networks: one row each; the row opens its edit form (<details class=nr>).
 // Below: the scan button and its results (a row opens a small add form), then the collapsed manual add form.
 static void netsCard(String &b) {
   const Config::Settings &s = settings;
   const int8_t act = Net::activeNet();
-  b += card(T(CF_NETS_CARD), " id=nets") + "<div>";
-  if (!s.netCount) b += String("<p class=hint>") + T(CF_NETS_NONE) + "</p>";
+  cat(b, card(T(CF_NETS_CARD), " id=nets"), "<div>");
+  if (!s.netCount) cat(b, "<p class=hint>", T(CF_NETS_NONE), "</p>");
   for (uint8_t i = 0; i < s.netCount; i++) {
     const Config::KnownNet &n = s.nets[i];
     const bool live = i == act && Net::staConnected();
@@ -75,32 +93,33 @@ static void netsCard(String &b) {
     // Summary = the row: name + state tags, address below, Edit (only Edit opens the form, style.css).
     // All network forms share name=n: opening one closes the others.
     // Delete is in the form, apart from Save; it submits the hidden form #ndN by its form= attribute.
-    b += "<details class=nr name=n><summary class=ln><span class=nm><b>" + esc(n.ssid) + "</b> ";
-    if (live) b += tag(T(CF_NET_CONNECTED), "ok") + " ";
-    if (Net::inScan(n.ssid.c_str())) b += tag(T(CF_NET_IN_RANGE)) + " ";
+    cat(b, "<details class=nr name=n><summary class=ln><span class=nm><b>", esc(n.ssid), "</b> ");
+    if (live) cat(b, tag(T(CF_NET_CONNECTED), "ok"), " ");
+    if (Net::inScan(n.ssid.c_str())) cat(b, tag(T(CF_NET_IN_RANGE)), " ");
     if (!live && Net::failReason() && Net::failIsPass(Net::failReason()) && n.ssid == Net::failSsid())
-      b += tag(T(CF_NET_BADPASS), "bad") + " ";
+      cat(b, tag(T(CF_NET_BADPASS), "bad"), " ");
     if (n.st.on) b += tag(T(CF_NET_STATIC));
-    b += "<br><small class=mut>" + (n.st.on ? n.st.ip.toString() : String(T(CF_NET_DHCP))) +
-         "</small></span><span class='btn gh s'>" + T(CF_NET_EDIT) + "</span></summary><form method=POST action='/net/save'>"
-         "<input type=hidden name=i value=" + id + "><input type=hidden name=os value='" + esc(n.ssid) + "'>" +
-         checkbox("open", !n.pass.length(), T(CF_NET_OPEN)) +
-         passChange(n.pass.length() ? T(CF_PASS_SAVED) : T(CF_PASS_NONE), I18n::CF_AP_PASS, "pass", WIFI_LEN);
+    cat(b, "<br><small class=mut>");
+    if (n.st.on) b += n.st.ip.toString(); else b += T(CF_NET_DHCP);
+    cat(b, "</small></span><span class='btn gh s'>", T(CF_NET_EDIT), "</span></summary><form method=POST action='/net/save'>"
+        "<input type=hidden name=i value=", id, "><input type=hidden name=os value='", esc(n.ssid), "'>",
+        checkbox("open", !n.pass.length(), T(CF_NET_OPEN)),
+        passChange(n.pass.length() ? T(CF_PASS_SAVED) : T(CF_PASS_NONE), I18n::CF_AP_PASS, "pass", WIFI_LEN));
     staticFields(b, n, live);
-    b += String("<div class=actions><button>") + T(SAVE) + "</button><button form=nd" + id + " class='r ml'>" +
-         T(CF_NET_DELETE) + "</button></div></form><form hidden id=nd" + id + " method=POST action='/net/del' data-confirm='" +
-         esc(T(CF_NET_DEL_CONFIRM)) + "'><input type=hidden name=i value=" + id + "><input type=hidden name=os value='" +
-         esc(n.ssid) + "'></form></details>";
+    cat(b, "<div class=actions><button>", T(SAVE), "</button><button form=nd", id, " class='r ml'>",
+        T(CF_NET_DELETE), "</button></div></form><form hidden id=nd", id, " method=POST action='/net/del' data-confirm='",
+        esc(T(CF_NET_DEL_CONFIRM)), "'><input type=hidden name=i value=", id, "><input type=hidden name=os value='",
+        esc(n.ssid), "'></form></details>");
     flushPage(b, 1000);
   }
-  b += String("</div><div class=actions>") + postBtn("/net/scan", T(CF_SCAN_BTN)) + "</div>";
+  cat(b, "</div><div class=actions>", postBtn("/net/scan", T(CF_SCAN_BTN)), "</div>");
   flushPage(b);
 
   // Nearby networks: the scan runs in the background, the page refreshes itself until it is done
   if (server.hasArg("scan")) {
-    b += String("<h3 id=scan class=sub>") + T(CF_SCAN_CARD) + "</h3>";
+    cat(b, "<h3 id=scan class=sub>", T(CF_SCAN_CARD), "</h3>");
     if (Net::scanning()) {
-      b += String("<p class=hint>") + T(CF_SCANNING) + "</p>";
+      cat(b, "<p class=hint>", T(CF_SCANNING), "</p>");
     } else {
       uint8_t cnt, shown = 0;
       const Net::Seen *seen = Net::seen(cnt);
@@ -112,21 +131,23 @@ static void netsCard(String &b) {
         for (uint8_t j = 0; j < k && !dup; j++) dup = !strcmp(seen[j].ssid, a.ssid);
         if (dup) continue;
         shown++;
-        const String info = "<span class=nm><b>" + esc(a.ssid) + "</b> <small class='" + rssiClass(a.rssi) + "'>" +
-                            String(a.rssi) + " dBm</small> " + (a.open ? tag(T(CF_SCAN_OPEN)) : String("&#128274;")) + "</span>";
+        String info;
+        cat(info, "<span class=nm><b>", esc(a.ssid), "</b> <small class='", rssiClass(a.rssi), "'>", a.rssi, " dBm</small> ");
+        if (a.open) info += tag(T(CF_SCAN_OPEN)); else info += "&#128274;";
+        info += "</span>";
         if (Net::knownIndex(a.ssid) >= 0) {
-          b += "<div class='nr ln'>" + info + tag(T(CF_NET_KNOWN), "ok") + "</div>";
+          cat(b, "<div class='nr ln'>", info, tag(T(CF_NET_KNOWN), "ok"), "</div>");
         } else {
           // Add form for this network only: the password (open network: none), then Save
-          b += "<details class=nr name=n><summary class=ln>" + info + "<span class='btn gh s'>" + T(CF_SCAN_ADD) +
-               "</span></summary><form method=POST action='/net/save'><input type=hidden name=ssid value='" + esc(a.ssid) + "'>" +
-               (a.open ? String("<input type=hidden name=open value=1>")
-                       : field(I18n::CF_AP_PASS, passInput("pass", (String(" required") + WIFI_LEN).c_str()))) +
-               saveActions() + "</form></details>";
+          cat(b, "<details class=nr name=n><summary class=ln>", info, "<span class='btn gh s'>", T(CF_SCAN_ADD),
+              "</span></summary><form method=POST action='/net/save'><input type=hidden name=ssid value='", esc(a.ssid), "'>");
+          if (a.open) b += "<input type=hidden name=open value=1>";
+          else b += field(I18n::CF_AP_PASS, passInput("pass", " required minlength=8 maxlength=63"));
+          cat(b, saveActions(), "</form></details>");
         }
         flushPage(b, 1000);
       }
-      if (!shown) b += String("<p class=hint>") + T(LIST_NOTHING_FOUND) + "</p>";
+      if (!shown) cat(b, "<p class=hint>", T(LIST_NOTHING_FOUND), "</p>");
       b += "</div>";
     }
   }
@@ -134,13 +155,12 @@ static void netsCard(String &b) {
 
   // Manual add (rare): collapsed. "Open network" hides the password field (style.css .pf), app.js disables it.
   static const Config::KnownNet EMPTY;
-  b += String("<details name=n><summary>") + T(CF_NET_ADD) + "</summary><form method=POST action='/net/save'>" +
-       field(I18n::CF_NET_SSID, "<input name=ssid required maxlength=32>") +
-       "<label class='f pf'><span>" + T(CF_AP_PASS) + "</span>" + passInput("pass", " required data-x minlength=8 maxlength=63") +
-       "</label>" +
-       checkbox("open", false, T(CF_NET_OPEN));
+  cat(b, "<details name=n><summary>", T(CF_NET_ADD), "</summary><form method=POST action='/net/save'>",
+      field(I18n::CF_NET_SSID, "<input name=ssid required maxlength=32>"),
+      "<label class='f pf'><span>", T(CF_AP_PASS), "</span>", passInput("pass", " required data-x minlength=8 maxlength=63"),
+      "</label>", checkbox("open", false, T(CF_NET_OPEN)));
   staticFields(b, EMPTY, false);
-  b += saveActions() + "</form></details></section>";
+  cat(b, saveActions(), "</form></details></section>");
   flushPage(b);
 }
 
@@ -177,33 +197,42 @@ static bool fwBlock(String &b) {
   const Status st = s_fw;                        // snapshot; preset list jobs are on the DNS page
   const bool run = st.state == RUNNING, inst = st.job == JOB_FW_INSTALL;
   bool offer = false;
-  b += String("<div id=fw") + (run ? " data-r=1>" : ">");
+  cat(b, "<div id=fw", run ? " data-r=1>" : ">");
   if (run && inst) {
-    b += String("<p class=hint>") + T(FW_INSTALLING) + "<b data-p>" + st.progress + "%</b></p>";
+    cat(b, "<p class=hint>", T(FW_INSTALLING), "<b data-p>", st.progress, "%</b></p>");
   } else if (run) {
-    b += String("<p class=hint>") + T(FW_CHECKING) + "</p>";
+    cat(b, "<p class=hint>", T(FW_CHECKING), "</p>");
   } else if (st.state == DONE && inst) {
-    b += String("<p class=ok>") + T(FW_INSTALLED) + "</p><form id=fwr method=POST action='/reboot'><button>" +
-         T(ST_REBOOT) + "</button></form>";
+    cat(b, "<p class=ok>", T(FW_INSTALLED), "</p><form id=fwr method=POST action='/reboot'><button>",
+        T(ST_REBOOT), "</button></form>");
   } else if (st.state == DONE && !st.latest[0]) {
-    b += String("<p class=hint>") + T(FW_NO_REL) + "</p>";
+    cat(b, "<p class=hint>", T(FW_NO_REL), "</p>");
   } else if (st.state == DONE) {
     const int nw = fwNewer(st.latest);
-    b += String("<p class=hint>") + T(FW_LATEST) + "<b>" + esc(st.latest) + "</b> " +
-         (nw == 1 ? tag(T(FW_NEWER), "warn") : nw == 0 ? tag(T(FW_UPTODATE), "ok")
-                  : nw == 2 ? tag(T(FW_OLDER), "ok") : String()) + "</p>";
+    cat(b, "<p class=hint>", T(FW_LATEST), "<b>", esc(st.latest), "</b> ");
+    if (nw == 1) b += tag(T(FW_NEWER), "warn");
+    else if (nw == 0) b += tag(T(FW_UPTODATE), "ok");
+    else if (nw == 2) b += tag(T(FW_OLDER), "ok");
+    b += "</p>";
     offer = nw == 1 || nw == -1;
     if (offer)
-      b += "<div class=actions>" + postBtn("/fw/install", T(FW_INSTALL_BTN), "", nullptr, "", T(FW_INSTALL_CONFIRM)) + "</div>";
+      cat(b, "<div class=actions>", postBtn("/fw/install", T(FW_INSTALL_BTN), "", nullptr, "", T(FW_INSTALL_CONFIRM)), "</div>");
   } else if (st.state == FAILED) {
-    b += String("<p class=bad>") + esc(inst ? T(OTA_FAIL) + fetchErrText(st) + T(OTA_OLD_RUNS) : T(FW_CHECK_FAIL) + fetchErrText(st)) + "</p>";
+    String why;
+    if (inst) cat(why, T(OTA_FAIL), fetchErrText(st), T(OTA_OLD_RUNS));
+    else cat(why, T(FW_CHECK_FAIL), fetchErrText(st));
+    cat(b, "<p class=bad>", esc(why), "</p>");
   }
   b += "</div>";
   return offer;
 }
 
 // A new image waits for its check (main.cpp): IDF refuses an update until then
-static String verifyText(uint32_t s) { return T(FW_VERIFYING) + String(s) + T(FW_VERIFYING_S); }
+static String verifyText(uint32_t s) {
+  String r;
+  cat(r, T(FW_VERIFYING), s, T(FW_VERIFYING_S));
+  return r;
+}
 
 static void fwStart(NetFetch::Job job) {
   if (uint32_t w = verifyWaitSec()) return sendError(verifyText(w), "/config");
@@ -241,47 +270,53 @@ static void handleConfig() {
   b += "<div class=cols>";
   flushPage(b);
 
-  b += card(T(CF_AP_CARD)) + "<form method=POST action='/save/ap'>" +
-       field(I18n::CF_AP_SSID, "<input name=ap_ssid minlength=1 maxlength=32 required value='" + esc(s.apSsid) + "'>") +
-       passChange(T(CF_PASS_SAVED), I18n::CF_AP_PASS, "ap_pass", WIFI_LEN) + "<p class=hint>" + T(CF_SAVE_HINT) +
-       "</p><div class=actions><button>" + T(CF_SAVE_BTN) + "</button></div></form>";
+  String f;                                      // one input, wrapped by field()
+  cat(b, card(T(CF_AP_CARD)), "<form method=POST action='/save/ap'>");
+  cat(f, "<input name=ap_ssid minlength=1 maxlength=32 required value='", esc(s.apSsid), "'>");
+  cat(b, field(I18n::CF_AP_SSID, f), passChange(T(CF_PASS_SAVED), I18n::CF_AP_PASS, "ap_pass", WIFI_LEN),
+      "<p class=hint>", T(CF_SAVE_HINT), "</p><div class=actions><button>", T(CF_SAVE_BTN), "</button></div></form>");
   // Transmit power: its own form, it applies at once without a restart
   {
     static const I18n::Str TXP_TEXT[] = {I18n::CF_TXP_NORMAL, I18n::CF_TXP_AUTO, I18n::CF_TXP_LOW};
     b += "<form method=POST action='/save/txp'>";
     String sel = "<select name=txp>";
     for (uint8_t i = 0; i < 3; i++)
-      sel += String("<option value=") + i + (s.txPower == i ? " selected>" : ">") + I18n::t(TXP_TEXT[i]);
+      cat(sel, "<option value=", i, s.txPower == i ? " selected>" : ">", I18n::t(TXP_TEXT[i]));
+    sel += "</select>";
     const int8_t q = Net::txPowerQ();
-    b += field(I18n::CF_TXP, sel + "</select>") + "<p class=hint>" + T(CF_TXP_HINT) + "</p><table>" +
-         row(T(CF_TXP_NOW), String(q / 4) + (q % 4 ? ".5" : "") + " dBm (" + I18n::t(TXP_TEXT[s.txPower]) + ")") +
-         "</table><div class=actions><button class=g>" + T(SAVE) + "</button></div></form></section>";
+    String now;
+    cat(now, q / 4, q % 4 ? ".5" : "", " dBm (", I18n::t(TXP_TEXT[s.txPower]), ")");
+    cat(b, field(I18n::CF_TXP, sel), "<p class=hint>", T(CF_TXP_HINT), "</p><table>", row(T(CF_TXP_NOW), now),
+        "</table><div class=actions><button class=g>", T(SAVE), "</button></div></form></section>");
   }
   flushPage(b);
   // Login and password first (the hint says: change them before the login is on), the switch below
-  b += card(T(CF_WEB_CARD), " id=web") + "<form method=POST action='/save/web'>" +
-       field(I18n::CF_WEB_USER, "<input name=web_user minlength=1 maxlength=32 required value='" + esc(s.webUser) + "'>") +
-       passChange(T(CF_PASS_SAVED), I18n::CF_WEB_PASS, "web_pass", " minlength=1 maxlength=64") + "<p class=hint>" +
-       T(CF_WEB_HINT) + "</p>" + saveActions() + "</form>" +
-       (s.webAuth ? String() : String("<p class=hint>") + T(WEB_OPEN_WARN) + "</p>") +   // only here, not as a banner
-       toggleRow(T(CF_WEB_AUTH), s.webAuth, "/save/web/auth", T(CF_WEB_AUTH_HINT)) + "</section>";
+  f = "";
+  cat(f, "<input name=web_user minlength=1 maxlength=32 required value='", esc(s.webUser), "'>");
+  cat(b, card(T(CF_WEB_CARD), " id=web"), "<form method=POST action='/save/web'>", field(I18n::CF_WEB_USER, f),
+      passChange(T(CF_PASS_SAVED), I18n::CF_WEB_PASS, "web_pass", " minlength=1 maxlength=64"), "<p class=hint>",
+      T(CF_WEB_HINT), "</p>", saveActions(), "</form>");
+  if (!s.webAuth) cat(b, "<p class=hint>", T(WEB_OPEN_WARN), "</p>");   // only here, not as a banner
+  cat(b, toggleRow(T(CF_WEB_AUTH), s.webAuth, "/save/web/auth", T(CF_WEB_AUTH_HINT)), "</section>");
   flushPage(b);
 
   // System: firmware info, OTA (file upload form), reboot, password recovery
-  b += card(T(CF_SYS_CARD), " id=sys") + "<p class=hint>" + T(CF_OTA_BUILD) +
-       "<b>" FW_VERSION "</b> (" __DATE__ ")" + T(CF_OTA_FREE) + String(ESP.getFreeSketchSpace() / 1024) + T(ST_KB) + ".</p>";
+  cat(b, card(T(CF_SYS_CARD), " id=sys"), "<p class=hint>", T(CF_OTA_BUILD), "<b>" FW_VERSION "</b> (" __DATE__ ")",
+      T(CF_OTA_FREE), ESP.getFreeSketchSpace() / 1024, T(ST_KB), ".</p>",
+      toggleRow(T(CF_LED), s.led, "/save/led", T(CF_LED_HINT)));
   // Actions: Check for updates (primary unless Install is offered), Restart apart on the right.
   // The manual file upload and the password recovery are rare: collapsed.
   const bool inst = fwBlock(b);
-  b += String("<div class=actions>") + (NetFetch::busy() ? String() : postBtn("/fw/check", T(FW_CHECK_BTN), inst ? "g" : "")) +
-       postBtn("/reboot", T(ST_REBOOT), "r ml", nullptr, "", T(ST_REBOOT_CONFIRM)) + "</div><details><summary>" +
-       T(CF_OTA_CARD) + "</summary><form method=POST action='/update' enctype='multipart/form-data' "
-       "onsubmit=\"this.querySelector('button').disabled=true;this.querySelector('span').textContent='" +
-       T(CF_OTA_UPLOADING) + "'\"><div class=row><input type=file name=fw accept='.bin' required><button class=g>" +
-       T(CF_OTA_BTN) + "</button><span class=hint></span></div><p class=hint>" + T(CF_OTA_HINT) + "</p></form></details>" +
-       "<details><summary>" + T(CF_FORGOT_CARD) + "</summary><p class=hint>" + T(CF_FORGOT_1) + "<code>" +
-       Config::DEFAULT_AP_SSID + "</code> / <code>" + Config::DEFAULT_AP_PASS + "</code>" + T(CF_FORGOT_2) +
-       "</p><p class=hint>" + T(CF_FORGOT_3) + "</p></details></section></div>";
+  b += "<div class=actions>";
+  if (!NetFetch::busy()) b += postBtn("/fw/check", T(FW_CHECK_BTN), inst ? "g" : "");
+  cat(b, postBtn("/reboot", T(ST_REBOOT), "r ml", nullptr, "", T(ST_REBOOT_CONFIRM)), "</div><details><summary>",
+      T(CF_OTA_CARD), "</summary><form method=POST action='/update' enctype='multipart/form-data' "
+      "onsubmit=\"this.querySelector('button').disabled=true;this.querySelector('span').textContent='",
+      T(CF_OTA_UPLOADING), "'\"><div class=row><input type=file name=fw accept='.bin' required><button class=g>",
+      T(CF_OTA_BTN), "</button><span class=hint></span></div><p class=hint>", T(CF_OTA_HINT), "</p></form></details>",
+      "<details><summary>", T(CF_FORGOT_CARD), "</summary><p class=hint>", T(CF_FORGOT_1), "<code>",
+      Config::DEFAULT_AP_SSID, "</code> / <code>", Config::DEFAULT_AP_PASS, "</code>", T(CF_FORGOT_2),
+      "</p><p class=hint>", T(CF_FORGOT_3), "</p></details></section></div>");
   endPage(b);
 }
 
@@ -395,6 +430,13 @@ static void handleSaveWeb() {
   redirectMsg("/config", T(CF_SAVED));
 }
 
+// Status LED switch: applies at once (Board::loop reads the setting)
+static void handleLed() {
+  settings.led = !settings.led;
+  Config::save();
+  redirectMsg("/config", T(CF_SAVED));
+}
+
 // Login switch. After "on" the browser asks for the login on the next page.
 static void handleWebAuth() {
   settings.webAuth = !settings.webAuth;
@@ -442,6 +484,7 @@ struct OtaUpload : Upload {
     else LOGI("ota", "written %u bytes", (unsigned)server.upload().totalSize);
     if (aborted) ledOff();
   }
+  size_t maxBytes() override { return ESP.getFreeSketchSpace(); }   // the size of the new app partition
   void done() override {
     ledOff();
     const String e = err;
@@ -463,6 +506,7 @@ void registerConfigPage() {
   route("/save/txp", HTTP_POST, handleSaveTxp);
   route("/save/web", HTTP_POST, handleSaveWeb);
   route("/save/web/auth", HTTP_POST, handleWebAuth);
+  route("/save/led",      HTTP_POST, handleLed);
   routeUpload("/update", s_ota);
   route("/fw/check",   HTTP_POST, handleFwCheck);
   route("/fw/install", HTTP_POST, handleFwInstall);

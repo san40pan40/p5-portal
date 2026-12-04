@@ -166,18 +166,35 @@ void route(const char *uri, HTTPMethod method, void (*handler)()) {
   server.on(uri, method, [handler]() { if (allowed()) handler(); });
 }
 
+static const uint32_t UPLOAD_MAX_MS = 60000;     // time limit of one uploaded file
+
 // The chunks arrive before the normal handler runs. Access is checked BEFORE the first chunk
 // is used, so a foreign file can never get flashed or imported. One request runs at a time.
 void routeUpload(const char *uri, Upload &h) {
   server.on(uri, HTTP_POST, [&h]() { if (allowed()) h.done(); }, [&h]() {
     static bool on = false;                      // the current file was accepted
+    static uint32_t startMs;                     // start of the current file
+    static size_t total;                         // bytes of the current file until now
     HTTPUpload &u = server.upload();
     feedWdt();                                   // a slow client can take longer than the loop watchdog
     if (u.status == UPLOAD_FILE_START) {
       on = accessOk() && h.begin();
+      startMs = millis();
+      total = 0;
     } else if (!on) {
       return;                                    // refused: ignore the rest of the file
     } else if (u.status == UPLOAD_FILE_WRITE) {
+      // One upload must not hold the single web thread for long, and must not be endless
+      total += u.currentSize;
+      const bool slow = millis() - startMs > UPLOAD_MAX_MS;
+      if (slow || total > h.maxBytes()) {
+        on = false;
+        h.end(true);                             // the file is not used
+        LOGW("web", "upload stopped: %s", slow ? "too slow" : "too large");
+        server.send(slow ? 408 : 413, "text/plain", slow ? T(WEB_UP_SLOW) : T(WEB_UP_BIG));
+        server.client().stop();                  // the rest of the file is not read
+        return;
+      }
       h.data(u.buf, u.currentSize);
       Board::loop();                             // keep the LED running during the upload
     } else if (u.status == UPLOAD_FILE_END || u.status == UPLOAD_FILE_ABORTED) {
@@ -468,7 +485,9 @@ static String notSaved(const RuleList &l) {
 }
 
 void ruleAdd(RuleList &l, const char *page) {
-  int n = l.add(server.arg("domains"));
+  const String &text = server.arg("domains");
+  if (text.length() > 16384) return sendError(T(WEB_TOO_LONG), page);   // one line has 253 characters at most
+  int n = l.add(text);
   String m = n ? T(RULES_ADDED) + String(n) : String(T(RULES_NONE_ADDED));
   if (l.limitHit()) m = T(RULES_ADDED) + String(n) + T(RULES_LIMIT);
   if (n) m += notSaved(l);

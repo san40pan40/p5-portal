@@ -8,6 +8,7 @@ namespace Board {
 
 static const int      RGB_PIN    = 21;     // built-in WS2812 on the S3-Zero
 static const uint32_t RESET_HOLD = 5000;   // ms to hold BOOT for a password reset
+static const uint32_t LED_DARK_AFTER = 30000;  // ms after boot until the LED setting "off" takes effect
 // BOOT_PIN (GPIO0) is already defined by the framework (esp32-hal.h)
 
 static int s_ledState = -1;                // -1 = repaint on the next update
@@ -25,12 +26,15 @@ static void updateLed() {
   static uint32_t last = 0;                // 10 updates per second is plenty
   if (millis() - last < 100) return;
   last = millis();
-  int state = s_activity == UPDATE ? 3 : !Net::staConnected() ? 0 : !Net::internetOk() ? 1 : 2;
+  // LED setting off: the LED works as usual for the first 30 s after boot, then it stays dark
+  const bool dark = !Config::settings.led && millis() > LED_DARK_AFTER;
+  int state = dark ? 4 : s_activity == UPDATE ? 3 : !Net::staConnected() ? 0 : !Net::internetOk() ? 1 : 2;
   if (state == s_ledState) return;         // do not rewrite the LED needlessly
   s_ledState = state;
   if (state == 0)      setLed(0, 0, 40);   // blue
   else if (state == 1) setLed(40, 30, 0);  // yellow
   else if (state == 2) setLed(0, 40, 0);   // green
+  else if (state == 4) setLed(0, 0, 0);    // dark: written once
   else                 setLed(30, 0, 40);  // purple: update in progress
 }
 

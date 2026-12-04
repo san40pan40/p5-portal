@@ -11,8 +11,12 @@ namespace Web {
 // Client cell: the device name and the IP; a new device gets a link to /devices
 static String whoCell(uint32_t ip) {
   String s = IPAddress(ip).toString();
-  if (const char *nm = Devices::nameForIp(ip)) return "<b>" + esc(nm) + "</b> <small class=mut>" + s + "</small>";
-  if (Devices::isNewIp(ip)) s += String(" <a href='/devices'>") + T(DV_ALLOW) + "</a>";
+  if (const char *nm = Devices::nameForIp(ip)) {
+    String r;
+    cat(r, "<b>", esc(nm), "</b> <small class=mut>", s, "</small>");
+    return r;
+  }
+  if (Devices::isNewIp(ip)) cat(s, " <a href='/devices'>", T(DV_ALLOW), "</a>");
   return s;
 }
 
@@ -48,7 +52,9 @@ static void topEnd(String &p, int n) { p += n ? "</table></div></section>" : "</
 static String fallbackHint() {
   const IPAddress sec = dns.secondary();
   if (!(uint32_t)sec) return T(DNS_UP_FB_NONE);
-  return String(T(DNS_UP_FALLBACK)) + sec.toString() + (dns.primaryDown() ? T(DNS_UP_FB_DOWN) : T(DNS_UP_FB_HINT));
+  String r;
+  cat(r, T(DNS_UP_FALLBACK), sec.toString(), dns.primaryDown() ? T(DNS_UP_FB_DOWN) : T(DNS_UP_FB_HINT));
+  return r;
 }
 
 // Read-only text: answer cache size and hit rate
@@ -56,8 +62,10 @@ static String cacheHint() {
   uint32_t hit, miss;
   dns.cacheHitMiss(hit, miss);                    // hit and miss together: see dns_filter.h
   const uint32_t all = hit + miss;
-  return String(T(DNS_CACHE)) + dns.cacheEntries() + T(DNS_CACHE_ENTRIES) + (all ? (uint32_t)((uint64_t)hit * 100 / all) : 0) +
-         T(DNS_CACHE_HITS);
+  String r;
+  cat(r, T(DNS_CACHE), dns.cacheEntries(), T(DNS_CACHE_ENTRIES), all ? (uint32_t)((uint64_t)hit * 100 / all) : 0,
+      T(DNS_CACHE_HITS));
+  return r;
 }
 
 static void handleDns() {
@@ -67,7 +75,7 @@ static void handleDns() {
   auto flush = [&p](bool force = false) { flushPage(p, force ? 0 : 1000); };
 
   p += saveAlert(dns.blocklist());
-  if (!Net::staConnected()) p += String("<div class=alert>") + T(DNS_NO_ROUTER) + "</div>";
+  if (!Net::staConnected()) cat(p, "<div class=alert>", T(DNS_NO_ROUTER), "</div>");
 
   // ---- Tiles ----
   uint32_t tot = dns.statTotal;
@@ -122,75 +130,78 @@ static void handleDns() {
   flush(true);
 
   // ---- On/off and upstream | add rules (side by side) ----
-  p += "<div class=grid>" + card("") +
-       toggleRow(T(MENU_FILTER), dns.enabled(), "/dns/toggle") + "<form method=POST action='/dns/upstream'><label class=f><span>" +
-       T(DNS_UPSTREAM_LABEL) + "</span><span class=row><input name=up value='" + dns.upstream().toString() + "'><button>" +
-       T(SAVE) + "</button></span></label><p class=hint>" + fallbackHint() + "</p><p class=hint>" + cacheHint() + "</p></form>";
+  cat(p, "<div class=grid>", card(""), toggleRow(T(MENU_FILTER), dns.enabled(), "/dns/toggle"),
+      "<form method=POST action='/dns/upstream'><label class=f><span>", T(DNS_UPSTREAM_LABEL),
+      "</span><span class=row><input name=up value='", dns.upstream().toString(), "'><button>", T(SAVE),
+      "</button></span></label><p class=hint>", fallbackHint(), "</p><p class=hint>", cacheHint(), "</p></form>");
   if (dns.enabled()) {                           // pause: not saved, a restart ends it
     if (const uint32_t left = dns.pauseLeftS())
-      p += String("<p class=hint>") + T(DNS_PAUSED) + (left + 59) / 60 + T(DNS_PAUSED_LEFT) + "</p><div class=actions>" +
-           postBtn("/dns/resume", T(DNS_RESUME), "g") + "</div>";
+      cat(p, "<p class=hint>", T(DNS_PAUSED), (left + 59) / 60, T(DNS_PAUSED_LEFT), "</p><div class=actions>",
+          postBtn("/dns/resume", T(DNS_RESUME), "g"), "</div>");
     else
-      p += String("<div class=actions>") + postBtn("/dns/pause", T(DNS_PAUSE_10), "g", "min", "10") +
-           postBtn("/dns/pause", T(DNS_PAUSE_60), "g", "min", "60") + "</div>";
+      cat(p, "<div class=actions>", postBtn("/dns/pause", T(DNS_PAUSE_10), "g", "min", "10"),
+          postBtn("/dns/pause", T(DNS_PAUSE_60), "g", "min", "60"), "</div>");
   }
   p += toggleRow(T(DNS_SAFE), dns.safeSearch(), "/dns/safe", T(DNS_SAFE_HINT));
   p += "</section>";
   flush(true);
 
-  p += card(T(DNS_BLOCK_CARD)) + "<form method=POST action='/dns/add'><label class=f><span>" + T(DNS_DOMAINS) +
-       "</span><textarea name=domains rows=3 placeholder='ads.example.com&#10;*.tracker.net&#10;*adserver.com'></textarea>"
-       "</label><p class=hint>" + T(DNS_ADD_HINT) + "</p><div class=actions><button>" + T(DNS_ADD_BTN) + "</button></div></form>"
-       "<details><summary>" + T(DNS_HOWTO) + "</summary><table>"
-       "<tr><td><code>site.com</code></td><td>" + T(DNS_RULE_PLAIN) + "</td></tr>"
-       "<tr><td><code>*.site.com</code></td><td>" + T(DNS_RULE_SUB) + "</td></tr>"
-       "<tr><td><code>*site.com</code></td><td>" + T(DNS_RULE_SUFFIX) + "</td></tr>"
-       "</table><p class=hint>" + T(DNS_RULES_HINT) + "</p></details></section></div>";
+  cat(p, card(T(DNS_BLOCK_CARD)), "<form method=POST action='/dns/add'><label class=f><span>", T(DNS_DOMAINS),
+      "</span><textarea name=domains rows=3 placeholder='ads.example.com&#10;*.tracker.net&#10;*adserver.com'></textarea>"
+      "</label><p class=hint>", T(DNS_ADD_HINT), "</p><div class=actions><button>", T(DNS_ADD_BTN), "</button></div></form>"
+      "<details><summary>", T(DNS_HOWTO), "</summary><table>"
+      "<tr><td><code>site.com</code></td><td>", T(DNS_RULE_PLAIN), "</td></tr>"
+      "<tr><td><code>*.site.com</code></td><td>", T(DNS_RULE_SUB), "</td></tr>"
+      "<tr><td><code>*site.com</code></td><td>", T(DNS_RULE_SUFFIX), "</td></tr>"
+      "</table><p class=hint>", T(DNS_RULES_HINT), "</p></details></section></div>");
   flush(true);
 
   // ---- Preset list: a switch. While a job runs or the list waits, app.js polls /api/update.
   // It reloads the page when "bl" (the state code) is not the same as data-r. ----
   const PresetLists::Info l = PresetLists::info();
-  p += card("", PresetLists::pending() ? (" id=bl data-r=" + String(PresetLists::stateCode())).c_str() : " id=bl") +
-       toggleRow(T(BL_CARD), l.state != PresetLists::OFF, "/dns/bl?id=p5", esc(l.name).c_str()) +
-       "<p class=hint>";
-  if (!strncmp(l.homepage, "https://", 8)) p += "<a href='" + esc(l.homepage) + "' target=_blank rel=noopener>" + esc(l.license) + "</a>";
+  String attrs = " id=bl";
+  if (PresetLists::pending()) cat(attrs, " data-r=", PresetLists::stateCode());
+  cat(p, card("", attrs.c_str()), toggleRow(T(BL_CARD), l.state != PresetLists::OFF, "/dns/bl?id=p5", esc(l.name).c_str()),
+      "<p class=hint>");
+  if (!strncmp(l.homepage, "https://", 8)) cat(p, "<a href='", esc(l.homepage), "' target=_blank rel=noopener>", esc(l.license), "</a>");
   else p += esc(l.license);
-  if (l.count) p += String(" · ") + l.count + T(BL_DOMAINS);
-  if (l.bytes) p += String(" · ") + (l.bytes + 1023) / 1024 + T(ST_KB);
-  if (l.updated[0]) p += String(" · ") + T(BL_UPDATED) + esc(l.updated);
+  if (l.count) cat(p, " · ", l.count, T(BL_DOMAINS));
+  if (l.bytes) cat(p, " · ", (l.bytes + 1023) / 1024, T(ST_KB));
+  if (l.updated[0]) cat(p, " · ", T(BL_UPDATED), esc(l.updated));
   p += " ";
   // The switch shows on/off. Only a state that differs from "on and in use" gets a tag.
   if (l.state == PresetLists::OFF) {
     // nothing more
   } else if (l.loading) {
-    p += tag((String(T(BL_LOADING)) + "<b data-p>" + l.progress + "%</b>").c_str());
+    String t;
+    cat(t, T(BL_LOADING), "<b data-p>", l.progress, "%</b>");
+    p += tag(t.c_str());
   } else if (l.err) {                             // the list tries again in an hour
-    p += "<br><span class=bad>" + String(T(BL_FAILED)) + esc(fetchErrText(*l.err)) + "</span>";
+    cat(p, "<br><span class=bad>", T(BL_FAILED), esc(fetchErrText(*l.err)), "</span>");
   } else if (l.state != PresetLists::READY) {
     p += tag(T(BL_QUEUED), "warn");
   }
   p += "</p>";
-  p += String("<p class=hint>") + T(BL_FREE) + PresetLists::freeKb() + T(BL_OF) + PresetLists::totalKb() + T(ST_KB) +
-       ". " + T(BL_HINT) + "</p></section>";
+  cat(p, "<p class=hint>", T(BL_FREE), PresetLists::freeKb(), T(BL_OF), PresetLists::totalKb(), T(ST_KB), ". ",
+      T(BL_HINT), "</p></section>");
   flush(true);
 
   // ---- Recent queries ----
   // Filter row: on phones the input wraps to its own line, the checkbox and Refresh go below it
-  p += card(T(DNS_RECENT)) + "<div class=row>"
-       "<input id=lf aria-label='" + T(DNS_LOG_FILTER) + "' placeholder='" + T(DNS_LOG_FILTER) + "' oninput=lgf(0)>"
-       "<span class=actions><label class=cb><input type=checkbox id=lb onchange=lgf(0)>" + T(DNS_ONLY_BLOCKED) + "</label>"
-       "<a class='btn g' href='/dns'>" + T(REFRESH) + "</a></span></div>"
-       "<div class=tw><table id=lg><tr><th>" + T(DNS_COL_WHEN) + "</th><th>" + T(DNS_COL_WHO) + "</th><th>" + T(DNS_COL_DOMAIN) +
-       "</th><th></th></tr>";
+  cat(p, card(T(DNS_RECENT)), "<div class=row>"
+      "<input id=lf aria-label='", T(DNS_LOG_FILTER), "' placeholder='", T(DNS_LOG_FILTER), "' oninput=lgf(0)>"
+      "<span class=actions><label class=cb><input type=checkbox id=lb onchange=lgf(0)>", T(DNS_ONLY_BLOCKED), "</label>"
+      "<a class='btn g' href='/dns'>", T(REFRESH), "</a></span></div>"
+      "<div class=tw><table id=lg><tr><th>", T(DNS_COL_WHEN), "</th><th>", T(DNS_COL_WHO), "</th><th>", T(DNS_COL_DOMAIN),
+      "</th><th></th></tr>");
   uint32_t now = millis();
   DnsLogEntry e;
   for (int i = 0; dns.logCopy(i, e); i++) {
     bool blocked = e.src != RuleSource::None;
-    p += "<tr data-d='" + esc(e.domain) + "'" + (blocked ? " class=b" : "") + "><td class=mut>" +
-         fmtDur((now - e.ms) / 1000) + "</td><td class=mut>" + whoCell((uint32_t)e.client) + "</td><td>" + esc(e.domain) +
-         (blocked ? " " + tag(T(DNS_TAG_BLOCKED), "bad") : String());
-    if (blocked && strcmp(e.rule, e.domain) != 0) p += String("<br><small class=mut>") + T(DNS_RULE) + esc(e.rule) + "</small>";
+    cat(p, "<tr data-d='", esc(e.domain), "'", blocked ? " class=b" : "", "><td class=mut>", fmtDur((now - e.ms) / 1000),
+        "</td><td class=mut>", whoCell((uint32_t)e.client), "</td><td>", esc(e.domain));
+    if (blocked) cat(p, " ", tag(T(DNS_TAG_BLOCKED), "bad"));
+    if (blocked && strcmp(e.rule, e.domain) != 0) cat(p, "<br><small class=mut>", T(DNS_RULE), esc(e.rule), "</small>");
     p += "</td><td class=a>";
     // A name that filled the log buffer is cut short: a button would add or delete the wrong rule
     bool cut = strlen(e.domain) >= sizeof(e.domain) - 1 || strlen(e.rule) >= sizeof(e.rule) - 1;
@@ -205,35 +216,38 @@ static void handleDns() {
     p += "</td></tr>";
     flush();
   }
-  if (dns.logCount() == 0) p += String("<tr><td colspan=4 class=mut>") + T(DNS_LOG_EMPTY) + "</td></tr>";
+  if (dns.logCount() == 0) cat(p, "<tr><td colspan=4 class=mut>", T(DNS_LOG_EMPTY), "</td></tr>");
   // Filter + pages of 20 run in the browser (lgf() in app.js), so the search covers the whole log
-  p += String("</table></div><div class=row id=lgp><button class='g s' onclick=lgf(-1)>") +
-       T(DNS_NEWER) + "</button><span class=hint id=lgn data-a='" + T(DNS_JS_PAGE) + "' data-b='" + T(DNS_JS_OF) +
-       "' data-c='" + T(DNS_JS_ENTRIES) + "'></span><button class='g s' onclick=lgf(1)>" + T(DNS_OLDER) +
-       "</button></div></section>";
+  cat(p, "</table></div><div class=row id=lgp><button class='g s' onclick=lgf(-1)>", T(DNS_NEWER),
+      "</button><span class=hint id=lgn data-a='", T(DNS_JS_PAGE), "' data-b='", T(DNS_JS_OF), "' data-c='", T(DNS_JS_ENTRIES),
+      "'></span><button class='g s' onclick=lgf(1)>", T(DNS_OLDER), "</button></div></section>");
   flush(true);
 
   // ---- Blocklist ----
-  p += card((String(T(DNS_BLOCKLIST)) + " (" + dns.blocklist().size() + ")").c_str(), " id=list");
+  String title;
+  cat(title, T(DNS_BLOCKLIST), " (", dns.blocklist().size(), ")");
+  p += card(title.c_str(), " id=list");
   ruleTable(p, dns.blocklist(), "/dns", "/dns/del");
-  p += ruleIo("/dns") + "</section>";
+  cat(p, ruleIo("/dns"), "</section>");
   flush(true);
 
   // ---- Names allowed from the preset lists (small list: no search, no pages) ----
-  p += card((String(T(DNS_PALLOW)) + " (" + dns.presetAllow().size() + ")").c_str());
-  p += String("<p class=hint>") + T(DNS_PALLOW_HINT) + "</p><div class=tw><table>";
+  title = "";
+  cat(title, T(DNS_PALLOW), " (", dns.presetAllow().size(), ")");
+  p += card(title.c_str());
+  cat(p, "<p class=hint>", T(DNS_PALLOW_HINT), "</p><div class=tw><table>");
   const size_t SHOW = 50;                        // the list is small; a long one shows its first rows only
   size_t seen = 0;
   dns.presetAllow().forEach([&](const std::string &r) {
     if (seen++ >= SHOW) return;
     const String e = esc(r.c_str());
-    p += "<tr><td>" + e + "</td><td class=a><form class=i method=POST action='/dns/pdel'><input type=hidden name=domain value='" + e +
-         "'><button class='gh s' title='" + T(DELETE) + "' aria-label='" + T(DELETE) + "'>&#10005;</button></form></td></tr>";
+    cat(p, "<tr><td>", e, "</td><td class=a><form class=i method=POST action='/dns/pdel'><input type=hidden name=domain value='", e,
+        "'><button class='gh s' title='", T(DELETE), "' aria-label='", T(DELETE), "'>&#10005;</button></form></td></tr>");
     flush();
   });
   p += "</table></div>";
-  if (seen > SHOW) p += String("<p class=hint>") + (seen - SHOW) + T(DNS_PALLOW_MORE) + "</p>";
-  p += ruleIo("/dns/pa") + "</section>";
+  if (seen > SHOW) cat(p, "<p class=hint>", seen - SHOW, T(DNS_PALLOW_MORE), "</p>");
+  cat(p, ruleIo("/dns/pa"), "</section>");
   endPage(p);
 }
 

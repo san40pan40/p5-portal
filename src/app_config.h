@@ -44,6 +44,7 @@ struct Settings {
   bool     webAuth = false;   // web panel asks for a login (HTTP Basic Auth)
   String   webUser, webPass;  // panel login and password (never empty)
   uint8_t  txPower = TXP_AUTO; // TxPower
+  bool     led = true;        // status LED on (off: dark 30 s after boot)
 };
 
 extern Settings settings;

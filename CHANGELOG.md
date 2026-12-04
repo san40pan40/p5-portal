@@ -11,17 +11,20 @@ The release workflow copies the section of a version into the notes of its GitHu
 - DNS page: pause the filter for 10 minutes or 1 hour, with a Resume button. A restart ends the pause. Device modes and the Guard stay on.
 - DNS log: an "Allow" button for names that a preset list blocks. The allowed names have their own list with import and export. Your own blocklist still wins.
 - SafeSearch switch on the DNS page for Google, YouTube and Bing.
-- Page "Devices": connected clients, and remembered devices with a name and an access mode. A new device is blocked until you allow it. You can also kick a client. The Status page shows only the client count and a link.
-- Device modes are enforced. "No internet" drops all traffic of the device except the panel, ARP and DHCP, and this works with the Guard off. It follows the MAC address, so a static IP does not help.
+- Page "Devices": connected clients, and remembered devices with a name and an access mode. A new device has no internet until you allow it. You can also kick a client. The Status page shows only the client count and a link.
+- The board applies the device modes. "No internet" drops all traffic of the device except the panel, ARP and DHCP, and this works with the Guard off. It follows the MAC address, so a static IP does not help.
 - Mode "allowed domains only": the device resolves only the names of an allowlist (editable on the Devices page, with import and export). DoT and DoH servers are always blocked for it.
 - The DNS log and the top clients table show device names. A new device has an "Allow" link to the Devices page.
 - After this update, every device that is connected now has no internet until you allow it on the Devices page.
+- Settings, System card: a switch for the status LED. When it is off, the LED works for 30 s after the start and then goes dark.
 
 ### Changed
-- Static IP on the connected network: the form shows the address, mask and gateway from DHCP. Tick "Static IP" and save to keep them.
+- Static IP on the network in use: the form shows the address, mask and gateway from DHCP. Tick "Static IP" and save to keep them.
 
 ### Fixed
-- A failed join to the router (for example a wrong password) now shows on the Status page ("wrong password?", "not found", or the reason) and in the log. The Settings list marks the network to fix.
+- An upload (firmware or rule list) stops after 60 s or when the file is too large. A slow client can no longer hold the web server.
+- The panel rejects a device access mode above 255, a device name over 96 bytes and a rule text over 16 KB.
+- The Status page and the log now show a failed join to the router, for example a wrong password. The text is "wrong password?", "not found", or the reason. The Settings list marks the network to fix.
 
 ## [0.4.0] - 2026-12-02
 

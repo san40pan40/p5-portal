@@ -13,7 +13,7 @@
 namespace Web {
 
 static String kb(uint32_t used, uint32_t total) {
-  return String(used / 1024) + T(ST_OF) + String(total / 1024) + T(ST_KB);
+  return join(used / 1024, T(ST_OF), total / 1024, T(ST_KB));
 }
 
 // LittleFS computes its usage by walking every block — cache it for a minute
@@ -35,15 +35,15 @@ static String onOff(bool on, const char *offCls = "") {
 // ---- Live values: shared by the page (first render) and /api/status (updates every 5 s) ----
 // Internet tile: the check time as the value ("7 ms"), the state as the label
 static const char *inetCls(bool inet) { return inet ? "ok" : "bad"; }
-static String inetVal(bool inet, int ms) { return inet ? String(ms) + T(ST_MS) : String("—"); }
+static String inetVal(bool inet, int ms) { return inet ? join(ms, T(ST_MS)) : String("—"); }
 static const char *inetLabel(bool inet) { return inet ? T(ST_INET_OK) : T(HDR_NO_INTERNET); }
-static String rssiVal(bool sta, int rssi) { return sta ? String(rssi) + " dBm" : String("—"); }
+static String rssiVal(bool sta, int rssi) { return sta ? join(rssi, " dBm") : String("—"); }
 static const char *rssiCls(bool sta, int rssi) { return sta ? rssiClass(rssi) : "mut"; }
 static String rssiLabel(bool sta, int rssi) {
-  return sta ? T(ST_ROUTER_SIGNAL) + String(" · ") + rssiText(rssi) : String(T(ST_ROUTER_SIGNAL));
+  return sta ? join(T(ST_ROUTER_SIGNAL), " · ", rssiText(rssi)) : String(T(ST_ROUTER_SIGNAL));
 }
 static String freeRam() { return kb(ESP.getFreeHeap(), ESP.getHeapSize()); }
-static String clients() { return String(WiFi.softAPgetStationNum()) + "/" + String(Config::AP_MAX_CLIENTS); }
+static String clients() { return join(WiFi.softAPgetStationNum(), "/", Config::AP_MAX_CLIENTS); }
 
 // Uplink state text for a router that is not connected. cls gets the tag colour.
 static String uplinkState(const char *&cls) {
@@ -94,10 +94,10 @@ static void handleRoot() {
   flushPage(p);
 
   // ---- Uplink (router) ----
-  p += card(T(ST_ROUTER_CARD)) + "<table>";
+  cat(p, card(T(ST_ROUTER_CARD)), "<table>");
   if (!cfg.netCount) {
     p += row(T(ST_STATUS), tag(T(ST_NOT_CONFIGURED)));
-    p += String("</table><p class=hint>") + T(ST_ROUTER_HINT) + "</p>";
+    cat(p, "</table><p class=hint>", T(ST_ROUTER_HINT), "</p>");
   } else {
     int8_t an = Net::activeNet();
     const Config::KnownNet *act = an >= 0 && an < cfg.netCount ? &cfg.nets[an] : nullptr;
@@ -105,59 +105,59 @@ static void handleRoot() {
     if (!sta) {
       const char *uc;
       String ut = uplinkState(uc);
-      p += row(T(ST_STATUS), "<span class='tag " + String(uc) + "' data-k=us>" + esc(ut) + "</span> <span class=mut>" + T(ST_RETRY_HINT) + "</span>");
+      p += row(T(ST_STATUS), join("<span class='tag ", uc, "' data-k=us>", esc(ut), "</span> <span class=mut>", T(ST_RETRY_HINT), "</span>"));
     } else {
-      p += row(T(ST_STATUS), tag(T(ST_CONNECTED), "ok") + " <span class=mut>" + fmtDur(Net::uptimeSec() - Net::staSince()) + "</span>");
-      p += row(T(ST_SIGNAL), "<span class=" + String(rssiClass(rssi)) + ">" + String(rssi) + " dBm</span> (" + rssiText(rssi) + ")");
-      p += row(T(ST_INTERNET_ROW), inet ? tag(T(ST_YES), "ok") + " " + String(n.ms) + T(ST_MS_TO) + Net::PROBE.toString()
+      p += row(T(ST_STATUS), join(tag(T(ST_CONNECTED), "ok"), " <span class=mut>", fmtDur(Net::uptimeSec() - Net::staSince()), "</span>"));
+      p += row(T(ST_SIGNAL), join("<span class=", rssiClass(rssi), ">", rssi, " dBm</span> (", rssiText(rssi), ")"));
+      p += row(T(ST_INTERNET_ROW), inet ? join(tag(T(ST_YES), "ok"), " ", n.ms, T(ST_MS_TO), Net::PROBE.toString())
                                         : tag(T(ST_NO), "bad"));
-      if (n.at) p += row(T(ST_CHECKED), fmtDur((millis() - n.at) / 1000) + T(ST_AGO));
+      if (n.at) p += row(T(ST_CHECKED), join(fmtDur((millis() - n.at) / 1000), T(ST_AGO)));
       p += row(T(ST_CHANNEL), String(WiFi.channel()));
-      p += row(T(ST_MY_IP), "<b>" + WiFi.localIP().toString() + "</b> " +
-                                (act && act->st.on ? tag(T(ST_STATIC), "ok") : tag(T(ST_FROM_DHCP))));
-      p += row(T(ST_GW_DNS), WiFi.gatewayIP().toString() + " / " + WiFi.dnsIP().toString());
+      p += row(T(ST_MY_IP), join("<b>", WiFi.localIP().toString(), "</b> ",
+                                 act && act->st.on ? tag(T(ST_STATIC), "ok") : tag(T(ST_FROM_DHCP))));
+      p += row(T(ST_GW_DNS), join(WiFi.gatewayIP().toString(), " / ", WiFi.dnsIP().toString()));
       p += row("BSSID", WiFi.BSSIDstr());
     }
     p += row(T(ST_DROPS), String(Net::staDrops()));
     p += row(T(ST_KNOWN_NETS), String(cfg.netCount));
     p += "</table>";
-    if (sta) p += "<p class=hint>" + WiFi.localIP().toString() + T(ST_USE_AS_DNS) + "</p>";
+    if (sta) cat(p, "<p class=hint>", WiFi.localIP().toString(), T(ST_USE_AS_DNS), "</p>");
   }
-  p += "<div class=actions>" + postBtn("/netcheck", T(ST_CHECK_NOW), "g") +
-       "<a class='btn gh' href='/config'>" + T(ST_CHANGE_NET) + "</a></div></section>";
+  cat(p, "<div class=actions>", postBtn("/netcheck", T(ST_CHECK_NOW), "g"),
+      "<a class='btn gh' href='/config'>", T(ST_CHANGE_NET), "</a></div></section>");
   flushPage(p);
 
   // ---- Access point and clients ----
-  p += card(T(ST_AP_CARD)) + "<table>";
-  p += row(T(ST_NETWORK), "<b>" + esc(WiFi.softAPSSID()) + "</b>");
-  p += row(T(ST_PANEL_ADDR), "http://" + WiFi.softAPIP().toString());
-  p += row(T(ST_CHANNEL), String(WiFi.channel()) + (sta ? String(" <span class=mut>") + T(ST_SAME_AS_ROUTER) + "</span>" : String()));
+  cat(p, card(T(ST_AP_CARD)), "<table>");
+  p += row(T(ST_NETWORK), join("<b>", esc(WiFi.softAPSSID()), "</b>"));
+  p += row(T(ST_PANEL_ADDR), join("http://", WiFi.softAPIP().toString()));
+  p += row(T(ST_CHANNEL), sta ? join(WiFi.channel(), " <span class=mut>", T(ST_SAME_AS_ROUTER), "</span>") : String(WiFi.channel()));
   p += row("NAT", onOff(Net::natOn()));
   // Read-only summary; the switches are on the linked pages
-  p += row(String("<a href=/dns>") + T(MENU_FILTER) + "</a>", dns.enabled() && dns.pauseLeftS() ? tag(T(DNS_PAUSED_TAG), "warn") : onOff(dns.enabled(), "bad"));
-  p += row(String("<a href=/bypass>") + T(MENU_GUARD) + "</a>", onOff(AntiBypass::enabled(), "bad"));
+  p += row(join("<a href=/dns>", T(MENU_FILTER), "</a>"), dns.enabled() && dns.pauseLeftS() ? tag(T(DNS_PAUSED_TAG), "warn") : onOff(dns.enabled(), "bad"));
+  p += row(join("<a href=/bypass>", T(MENU_GUARD), "</a>"), onOff(AntiBypass::enabled(), "bad"));
   p += "</table>";
   flushPage(p);
 
   char cn[40];
   snprintf(cn, sizeof(cn), T(ST_CONN_FMT), (unsigned)WiFi.softAPgetStationNum(), (unsigned)Config::AP_MAX_CLIENTS);
-  p += String("<p class=hint>") + cn + "<a href=/devices>" + T(ST_DEV_LINK) + "</a>. " + T(DV_HINT_NEW) + "</p>";
+  cat(p, "<p class=hint>", cn, "<a href=/devices>", T(ST_DEV_LINK), "</a>. ", T(DV_HINT_NEW), "</p>");
   p += "</section>";
   flushPage(p);
 
   // ---- System ----
-  p += card(T(ST_SYSTEM)) + "<table>";
+  cat(p, card(T(ST_SYSTEM)), "<table>");
   p += row(T(ST_FREE_RAM), liveSpan("ram", freeRam()));
   // TLS needs one large block: a small largest block with enough free RAM means fragmentation
-  p += row(T(ST_LARGEST_BLOCK), String(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024) + T(ST_KB));
-  p += row(T(ST_MIN_FREE_RAM), String(ESP.getMinFreeHeap() / 1024) + T(ST_KB));
+  p += row(T(ST_LARGEST_BLOCK), join(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024, T(ST_KB)));
+  p += row(T(ST_MIN_FREE_RAM), join(ESP.getMinFreeHeap() / 1024, T(ST_KB)));
   p += row(T(ST_FREE_PSRAM), kb(ESP.getFreePsram(), ESP.getPsramSize()));
-  p += row(T(ST_CHIP_TEMP), String(temperatureRead(), 1) + " °C");
+  p += row(T(ST_CHIP_TEMP), join(String(temperatureRead(), 1), " °C"));
   p += row(T(ST_FLASH), fsUsage());
   p += row(T(ST_AP_MAC), WiFi.softAPmacAddress());
   p += row(T(ST_FIRMWARE), FW_VERSION " (" __DATE__ ")");
   // A crash restart is red and links to the log: the log starts with the last lines before it
-  p += row(T(ST_LAST_RESTART), Log::resetBad() ? tag(Log::resetText(), "bad") + " <a href=/log>" + T(ST_SEE_LOG) + "</a>"
+  p += row(T(ST_LAST_RESTART), Log::resetBad() ? join(tag(Log::resetText(), "bad"), " <a href=/log>", T(ST_SEE_LOG), "</a>")
                                                : String(Log::resetText()));
   p += "</table></section>";                     // Restart is in Settings > System
   p += "</div>";
