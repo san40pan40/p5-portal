@@ -98,6 +98,27 @@ inline bool isCanary(const char *name, size_t n) {
   return false;
 }
 
+// SafeSearch: the IPv4 address (host order) that replaces the real answer for a search name, or 0.
+// Google search (www.google.com, www.google.<tld>, www.google.com.<cc>, www.google.co.<cc>) and
+// YouTube go to the Google restrict servers; Bing goes to strict.bing.com.
+inline uint32_t safeSearchAddr(const char *name, size_t n) {
+  static const uint32_t GOOGLE = 0xD8EF2678u, BING = 0xCC4FC5DCu;   // 216.239.38.120, 204.79.197.220
+  static const char *const YT[] = {"www.youtube.com", "m.youtube.com", "youtubei.googleapis.com",
+                                   "youtube.googleapis.com", "www.youtube-nocookie.com"};
+  auto is = [&](const char *s) { return n == strlen(s) && memcmp(name, s, n) == 0; };
+  if (is("www.bing.com")) return BING;
+  for (const char *y : YT)
+    if (is(y)) return GOOGLE;
+  if (n < 13 || memcmp(name, "www.google.", 11) != 0) return 0;
+  const char *r = name + 11;                      // after "www.google."
+  size_t m = n - 11;
+  if (!memchr(r, '.', m)) return (m == 2 || m == 3) ? GOOGLE : 0;   // com, de, fr ...
+  if (m > 3 && memcmp(r, "com.", 4) == 0) { r += 4; m -= 4; }       // com.ua, com.br ...
+  else if (m > 2 && memcmp(r, "co.", 3) == 0) { r += 3; m -= 3; }  // co.uk, co.jp ...
+  else return 0;
+  return (m == 2 && !memchr(r, '.', m)) ? GOOGLE : 0;
+}
+
 // True if the query has an EDNS0 OPT record right after the question (qEnd).
 // Only the simple form: no answer or authority records, the OPT is the first additional one.
 inline bool hasOpt(const uint8_t *b, int len, int qEnd) {

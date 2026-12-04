@@ -328,6 +328,25 @@ static void test_edns_info() {
   TEST_ASSERT_FALSE(dob);
 }
 
+static uint32_t safe(const char *s) { return DnsWire::safeSearchAddr(s, strlen(s)); }
+
+void test_safesearch_names() {
+  TEST_ASSERT_EQUAL_HEX32(0xD8EF2678u, safe("www.google.com"));
+  TEST_ASSERT_EQUAL_HEX32(0xD8EF2678u, safe("www.google.de"));
+  TEST_ASSERT_EQUAL_HEX32(0xD8EF2678u, safe("www.google.co.uk"));
+  TEST_ASSERT_EQUAL_HEX32(0xD8EF2678u, safe("www.google.com.ua"));
+  TEST_ASSERT_EQUAL_HEX32(0xD8EF2678u, safe("www.youtube.com"));
+  TEST_ASSERT_EQUAL_HEX32(0xD8EF2678u, safe("youtubei.googleapis.com"));
+  TEST_ASSERT_EQUAL_HEX32(0xCC4FC5DCu, safe("www.bing.com"));
+  TEST_ASSERT_EQUAL_HEX32(0, safe("google.com"));
+  TEST_ASSERT_EQUAL_HEX32(0, safe("www.google."));
+  TEST_ASSERT_EQUAL_HEX32(0, safe("www.google.com.evil.net"));
+  TEST_ASSERT_EQUAL_HEX32(0, safe("www.google.x.y"));
+  TEST_ASSERT_EQUAL_HEX32(0, safe("www.google.comx"));
+  TEST_ASSERT_EQUAL_HEX32(0, safe("a.www.bing.com"));
+  TEST_ASSERT_EQUAL_HEX32(0, safe("www.googleapis.com"));
+}
+
 int main(int, char **) {
   UNITY_BEGIN();
   RUN_TEST(test_packets_have_the_expected_length);
@@ -345,5 +364,6 @@ int main(int, char **) {
   RUN_TEST(test_rewrite_malformed_changes_nothing);
   RUN_TEST(test_neg_ttl);
   RUN_TEST(test_edns_info);
+  RUN_TEST(test_safesearch_names);
   return UNITY_END();
 }

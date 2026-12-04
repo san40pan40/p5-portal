@@ -125,7 +125,17 @@ static void handleDns() {
   p += "<div class=grid>" + card("") +
        toggleRow(T(MENU_FILTER), dns.enabled(), "/dns/toggle") + "<form method=POST action='/dns/upstream'><label class=f><span>" +
        T(DNS_UPSTREAM_LABEL) + "</span><span class=row><input name=up value='" + dns.upstream().toString() + "'><button>" +
-       T(SAVE) + "</button></span></label><p class=hint>" + fallbackHint() + "</p><p class=hint>" + cacheHint() + "</p></form></section>";
+       T(SAVE) + "</button></span></label><p class=hint>" + fallbackHint() + "</p><p class=hint>" + cacheHint() + "</p></form>";
+  if (dns.enabled()) {                           // pause: not saved, a restart ends it
+    if (const uint32_t left = dns.pauseLeftS())
+      p += String("<p class=hint>") + T(DNS_PAUSED) + (left + 59) / 60 + T(DNS_PAUSED_LEFT) + "</p><div class=actions>" +
+           postBtn("/dns/resume", T(DNS_RESUME), "g") + "</div>";
+    else
+      p += String("<div class=actions>") + postBtn("/dns/pause", T(DNS_PAUSE_10), "g", "min", "10") +
+           postBtn("/dns/pause", T(DNS_PAUSE_60), "g", "min", "60") + "</div>";
+  }
+  p += toggleRow(T(DNS_SAFE), dns.safeSearch(), "/dns/safe", T(DNS_SAFE_HINT));
+  p += "</section>";
   flush(true);
 
   p += card(T(DNS_BLOCK_CARD)) + "<form method=POST action='/dns/add'><label class=f><span>" + T(DNS_DOMAINS) +
@@ -190,9 +200,7 @@ static void handleDns() {
       case RuleSource::Bypass:    p += postBtn("/bypass/del?back=/dns", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
       case RuleSource::Device:    p += tag(T(DNS_DEVICE_TAG)); break;   // set on /devices, no button
       case RuleSource::Canary:    p += tag(T(DNS_CANARY_TAG)); break;   // a fixed name, no button
-      case RuleSource::Preset:                    // no per-domain allowlist for presets yet
-        p += String("<span class=tag title='") + T(BL_NO_ALLOW) + "'>" + PresetLists::ID + "</span>";
-        break;
+      case RuleSource::Preset:    p += postBtn("/dns/padd", T(DNS_ALLOW_BTN), "gh s", "domains", e.domain); break;
     }
     p += "</td></tr>";
     flush();
@@ -209,6 +217,23 @@ static void handleDns() {
   p += card((String(T(DNS_BLOCKLIST)) + " (" + dns.blocklist().size() + ")").c_str(), " id=list");
   ruleTable(p, dns.blocklist(), "/dns", "/dns/del");
   p += ruleIo("/dns") + "</section>";
+  flush(true);
+
+  // ---- Names allowed from the preset lists (small list: no search, no pages) ----
+  p += card((String(T(DNS_PALLOW)) + " (" + dns.presetAllow().size() + ")").c_str());
+  p += String("<p class=hint>") + T(DNS_PALLOW_HINT) + "</p><div class=tw><table>";
+  const size_t SHOW = 50;                        // the list is small; a long one shows its first rows only
+  size_t seen = 0;
+  dns.presetAllow().forEach([&](const std::string &r) {
+    if (seen++ >= SHOW) return;
+    const String e = esc(r.c_str());
+    p += "<tr><td>" + e + "</td><td class=a><form class=i method=POST action='/dns/pdel'><input type=hidden name=domain value='" + e +
+         "'><button class='gh s' title='" + T(DELETE) + "' aria-label='" + T(DELETE) + "'>&#10005;</button></form></td></tr>";
+    flush();
+  });
+  p += "</table></div>";
+  if (seen > SHOW) p += String("<p class=hint>") + (seen - SHOW) + T(DNS_PALLOW_MORE) + "</p>";
+  p += ruleIo("/dns/pa") + "</section>";
   endPage(p);
 }
 
@@ -216,9 +241,28 @@ static void handleAdd() { ruleAdd(dns.blocklist(), "/dns"); }
 static void handleDel() { ruleDel(dns.blocklist(), "/dns"); }
 static void handleExport() { ruleExport(dns.blocklist(), "blocklist", "p5-blocklist.txt"); }
 
+static void handlePAdd() { ruleAdd(dns.presetAllow(), "/dns"); }
+static void handlePDel() { ruleDel(dns.presetAllow(), "/dns"); }
+static void handlePExport() { ruleExport(dns.presetAllow(), "preset allowlist", "p5-allow.txt"); }
+
 static void handleToggle() {
   dns.setEnabled(!dns.enabled());
   finishToggle("/dns", dns.enabled(), T(DNS_TURNED_ON), T(DNS_TURNED_OFF));
+}
+
+static void handleSafe() {
+  dns.setSafeSearch(!dns.safeSearch());
+  finishToggle("/dns", dns.safeSearch(), T(DNS_SAFE_ON), T(DNS_SAFE_OFF));
+}
+
+static void handlePause() {
+  dns.pause(server.arg("min") == "60" ? 3600 : 600);
+  redirectMsg("/dns", T(DNS_PAUSE_MSG));
+}
+
+static void handleResume() {
+  dns.resume();
+  redirectMsg("/dns", T(DNS_RESUME_MSG));
 }
 
 // Switch of the preset list: on queues the download (refused when it cannot fit), off deletes the file
@@ -246,7 +290,14 @@ void registerDnsPage() {
   route("/dns/del",      HTTP_POST, handleDel);
   route("/dns/export",   HTTP_GET,  handleExport);
   routeRuleImport("/dns/import", dns.blocklist(), "/dns");
+  route("/dns/padd",     HTTP_POST, handlePAdd);
+  route("/dns/pdel",     HTTP_POST, handlePDel);
+  route("/dns/pa/export", HTTP_GET, handlePExport);
+  routeRuleImport("/dns/pa/import", dns.presetAllow(), "/dns");
   route("/dns/toggle",   HTTP_POST, handleToggle);
+  route("/dns/safe",     HTTP_POST, handleSafe);
+  route("/dns/pause",    HTTP_POST, handlePause);
+  route("/dns/resume",   HTTP_POST, handleResume);
   route("/dns/upstream", HTTP_POST, handleUpstream);
   route("/dns/bl",       HTTP_POST, handleList);
 }

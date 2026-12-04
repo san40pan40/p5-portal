@@ -262,6 +262,7 @@ static void handleConfig() {
        field(I18n::CF_WEB_USER, "<input name=web_user minlength=1 maxlength=32 required value='" + esc(s.webUser) + "'>") +
        passChange(T(CF_PASS_SAVED), I18n::CF_WEB_PASS, "web_pass", " minlength=1 maxlength=64") + "<p class=hint>" +
        T(CF_WEB_HINT) + "</p>" + saveActions() + "</form>" +
+       (s.webAuth ? String() : String("<p class=hint>") + T(WEB_OPEN_WARN) + "</p>") +   // only here, not as a banner
        toggleRow(T(CF_WEB_AUTH), s.webAuth, "/save/web/auth", T(CF_WEB_AUTH_HINT)) + "</section>";
   flushPage(b);
 

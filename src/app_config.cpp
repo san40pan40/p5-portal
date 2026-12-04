@@ -35,6 +35,7 @@ static const char *K_ST_MASK    = "st_mask";
 static const char *K_ST_GW      = "st_gw";
 static const char *K_DNS_UP     = "dns_up";
 static const char *K_DNS_ON     = "dns_on";
+static const char *K_SAFE      = "safesrch";
 static const char *K_GUARD_ON   = "guard_on";
 static const char *K_GUARD_DOH  = "guard_doh_ip";
 static const char *K_NETS       = "nets";    // uplink list; the sta_* / st_* keys are its legacy form
@@ -225,6 +226,7 @@ void load() {
 void loadDns() {
   prefs.begin(NS, true);
   dns.setEnabled(prefs.getBool(K_DNS_ON, true));
+  dns.setSafeSearch(prefs.getBool(K_SAFE, false));
   IPAddress up;
   if (up.fromString(prefs.getString(K_DNS_UP, ""))) dns.setUpstream(up);   // rejected -> stays 1.1.1.1
   AntiBypass::setEnabled(prefs.getBool(K_GUARD_ON, true));
@@ -256,6 +258,7 @@ void save() {
   prefs.putString(K_WEB_PASS, s.webPass);
   prefs.putString(K_DNS_UP, dns.upstream().toString());
   prefs.putBool(K_DNS_ON, dns.enabled());
+  prefs.putBool(K_SAFE, dns.safeSearch());
   prefs.putBool(K_GUARD_ON, AntiBypass::enabled());
   prefs.putBool(K_GUARD_DOH, AntiBypass::blockDohIps());
   prefs.putUChar(K_TXP, s.txPower);

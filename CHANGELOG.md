@@ -8,6 +8,9 @@ The release workflow copies the section of a version into the notes of its GitHu
 ## [Unreleased]
 
 ### Added
+- DNS page: pause the filter for 10 minutes or 1 hour, with a Resume button. A restart ends the pause. Device modes and the Guard stay on.
+- DNS log: an "Allow" button for names that a preset list blocks. The allowed names have their own list with import and export. Your own blocklist still wins.
+- SafeSearch switch on the DNS page for Google, YouTube and Bing.
 - Page "Devices": connected clients, and remembered devices with a name and an access mode. A new device is blocked until you allow it. You can also kick a client. The Status page shows only the client count and a link.
 - Device modes are enforced. "No internet" drops all traffic of the device except the panel, ARP and DHCP, and this works with the Guard off. It follows the MAC address, so a static IP does not help.
 - Mode "allowed domains only": the device resolves only the names of an allowlist (editable on the Devices page, with import and export). DoT and DoH servers are always blocked for it.

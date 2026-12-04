@@ -134,7 +134,7 @@ static void handleRoot() {
   p += row(T(ST_CHANNEL), String(WiFi.channel()) + (sta ? String(" <span class=mut>") + T(ST_SAME_AS_ROUTER) + "</span>" : String()));
   p += row("NAT", onOff(Net::natOn()));
   // Read-only summary; the switches are on the linked pages
-  p += row(String("<a href=/dns>") + T(MENU_FILTER) + "</a>", onOff(dns.enabled(), "bad"));
+  p += row(String("<a href=/dns>") + T(MENU_FILTER) + "</a>", dns.enabled() && dns.pauseLeftS() ? tag(T(DNS_PAUSED_TAG), "warn") : onOff(dns.enabled(), "bad"));
   p += row(String("<a href=/bypass>") + T(MENU_GUARD) + "</a>", onOff(AntiBypass::enabled(), "bad"));
   p += "</table>";
   flushPage(p);

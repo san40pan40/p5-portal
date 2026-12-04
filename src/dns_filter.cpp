@@ -88,9 +88,10 @@ const std::string &DnsFilter::firefoxCanary() {
 DnsFilter::DnsFilter()
   : _block("/blocklist.txt", DEFAULT_BLOCKLIST, std::size(DEFAULT_BLOCKLIST)),
     _bypass("/doh.txt", DEFAULT_BYPASS, std::size(DEFAULT_BYPASS)),
-    _allow("/allow_only.txt", DEFAULT_ALLOW, std::size(DEFAULT_ALLOW)) {}
+    _allow("/allow_only.txt", DEFAULT_ALLOW, std::size(DEFAULT_ALLOW)),
+    _pallow("/allow.txt", nullptr, 0) {}
 
-bool DnsFilter::loadLists() { return _block.load() & _bypass.load() & _allow.load(); }   // `&`, not `&&`: always load both
+bool DnsFilter::loadLists() { return _block.load() & _bypass.load() & _allow.load() & _pallow.load(); }   // `&`, not `&&`: always load both
 
 // ================================================================ start and upstream
 void DnsFilter::begin(IPAddress apIp, IPAddress apMask) {
@@ -490,6 +491,15 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
       return sendReply(qEnd, qtype, ip, port, RC_OK, opt, -1, ADDR_SINK);
     }
   }
+  // SafeSearch: A gets the address of the safe server, AAAA and other types get an empty answer.
+  // It has its own switch: it works with the filter off or paused. It comes before the cache.
+  if (_safe && qclass == DNS_RRCLASS_IN) {
+    if (const uint32_t sa = DnsWire::safeSearchAddr(name, n)) {
+      addLog(name, nullptr, RuleSource::None, ip, 0);
+      Metrics::dnsQuery((uint32_t)ip, nullptr);
+      return sendReply(qEnd, qtype, ip, port, RC_OK, opt, -1, qtype == DNS_RRTYPE_A ? ADDR_SINK : ADDR_NONE, nullptr, sa);
+    }
+  }
   // Cache key flags: EDNS present, DO, CD. Only class IN and well-formed queries use the cache.
   // Computed only now: a local-zone reply (above) never reaches the cache, so cf there is unused.
   bool eOpt, eDo;
@@ -506,6 +516,7 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   size_t sfx = 0;
   RuleSource src = RuleSource::None;
   uint8_t rcode = RC_OK;
+  const bool paused = pauseLeftS() > 0;
   if (_enabled) {
     // One short critical section: matches and the rule copy only. No log, no send inside.
     DnsLock::Read lk(LOCK_WAIT_MS);
@@ -520,11 +531,17 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
       rcode = RC_NXDOMAIN;
     } else if (AntiBypass::enabled() && (rule = _bypass.match(name, n, _key))) {
       src = RuleSource::Bypass;                  // DoH/DoT server
+    } else if (paused) {
+      // paused: the user blocklist and the preset lists do not block
     } else if ((rule = _block.match(name, n, _key))) {
       src = RuleSource::Blocklist;               // user blocklist
     } else if ((list = PresetLists::match(name, n, sfx, h48)) >= 0) {
-      src = RuleSource::Preset;                  // downloaded preset list
-      ruleTxt = name + sfx;
+      if (_pallow.match(name, n, _key)) {
+        list = -1;                               // the user allowed this name: the preset list does not block it
+      } else {
+        src = RuleSource::Preset;                // downloaded preset list
+        ruleTxt = name + sfx;
+      }
     }
     if (rule) {
       strlcpy(ruleBuf, rule->c_str(), sizeof(ruleBuf));
@@ -559,7 +576,7 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
 // A negative answer (NXDOMAIN or no record) gets an SOA (RFC 2308), owner = zone in the name or root.
 // The answer echoes the EDNS0 OPT record if the query had one.
 void DnsFilter::sendReply(int qEnd, uint16_t qtype, IPAddress ip, uint16_t port, uint8_t rcode, bool opt,
-                          int zone, Addr addr, const uint8_t *src) {
+                          int zone, Addr addr, const uint8_t *src, uint32_t ip4) {
   if (!src) src = _buf;
   uint8_t r[336];                                // question (max 280) + SOA (34) + OPT (11)
   if (qEnd > 280) return;
@@ -582,7 +599,9 @@ void DnsFilter::sendReply(int qEnd, uint16_t qtype, IPAddress ip, uint16_t port,
     wr32(r + p, LOCAL_TTL);                      p += 4;
     wr16(r + p, rdlen);                          p += 2;
     memset(r + p, 0, rdlen);                     // 0.0.0.0 or ::
-    if (rdlen == 9) {
+    if (rdlen == 4 && ip4) {
+      wr32(r + p, ip4);
+    } else if (rdlen == 9) {
       memcpy(r + p, "\7RFC8482", 8);            // HINFO: CPU "RFC8482", OS ""
     } else if (addr == ADDR_LOOP) {
       if (rdlen == 4) r[p] = 127;                // 127.0.0.1 or ::1

@@ -10,6 +10,7 @@
  * Two rule lists (see rule_list.h):
  *   blocklist  — the user's blocklist (/blocklist.txt)
  *   allowList  — the only names a device in mode 2 may resolve (/allow_only.txt)
+ *   presetAllow — names of the preset lists that are allowed (/allow.txt); the user blocklist wins
  *   bypassList — DoH/DoT servers for the Guard (/doh.txt), active only while the Guard is on
  * then the preset lists (preset_lists.h), checked after the user's blocklist.
  * An own FreeRTOS task (core 1, priority 3) serves the sockets, so a slow web client cannot stop DNS.
@@ -19,6 +20,7 @@
  */
 #include <Arduino.h>
 #include <atomic>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>          // portMUX_TYPE
 #include "rule_list.h"
 #include "ring.h"
@@ -47,13 +49,25 @@ public:
 
   RuleList &blocklist()  { return _block; }
   RuleList &bypassList() { return _bypass; }
+  RuleList &presetAllow(){ return _pallow; }    // names the preset list may not block (/allow.txt)
   RuleList &allowList()  { return _allow; }     // names for devices in mode 2 (/allow_only.txt)
 
   // ---- Settings ----
   // The bypass list only applies while the Guard is on (AntiBypass::enabled())
   // Filter off: the cache is cleared, so names blocked again later have no old answers
-  void setEnabled(bool e)    { if (!e && _enabled) _flushReq = true; _enabled = e; }
+  void setEnabled(bool e)    { if (!e) _pauseEnd = 0; if (!e && _enabled) _flushReq = true; _enabled = e; }
   bool enabled() const       { return _enabled.load(); }
+  // SafeSearch: Google, YouTube and Bing names get the address of their safe-search server
+  void setSafeSearch(bool on) { _safe = on; }
+  bool safeSearch() const    { return _safe.load(); }
+  // Pause: the user blocklist and the preset lists do not block for a time. Not saved.
+  // The canary, the Guard list, the device modes and SafeSearch stay on.
+  void pause(uint32_t sec)   { _pauseEnd = nowS() + sec; }
+  void resume()              { _pauseEnd = 0; }
+  uint32_t pauseLeftS() const {                  // 0 = not paused
+    const uint32_t e = _pauseEnd.load(), now = nowS();
+    return e > now ? e - now : 0;
+  }
   bool listening() const     { return _listening.load(); }
   // Board and router addresses in the home network: they can never be the upstream (loop).
   // The home subnet (self + mask) may send queries. self = 0: not connected.
@@ -191,7 +205,7 @@ private:
   // zone: offset of the SOA owner in the question name, -1 = root.
   // src: ID + question to echo back, qEnd bytes; nullptr = _buf (the query just received).
   void sendReply(int qEnd, uint16_t qtype, IPAddress ip, uint16_t port, uint8_t rcode, bool opt,
-                 int zone = -1, Addr addr = ADDR_NONE, const uint8_t *src = nullptr);
+                 int zone = -1, Addr addr = ADDR_NONE, const uint8_t *src = nullptr, uint32_t ip4 = 0);   // ip4: A answer address, host order
   void sendHeaderOnly(IPAddress ip, uint16_t port, uint8_t rcode);
   void forward(int len, const Ask &a);
   Pending *findPending(uint16_t id);
@@ -220,11 +234,14 @@ private:
   std::atomic<uint32_t> _upstream{(uint32_t)defaultUpstream()};   // read by the DNS path, written by loopTask
   std::atomic<bool>     _flushReq{false};        // upstream, home address or filter changed: reset upstream state, clear cache
   std::string _key;                              // lookup buffer of the DNS path (no malloc per query)
+  static uint32_t nowS() { return (uint32_t)(esp_timer_get_time() / 1000000); }   // seconds since boot
+  std::atomic<uint32_t> _pauseEnd{0};             // nowS() when the pause ends; 0 = none
+  std::atomic<bool> _safe{false};
   std::atomic<bool> _enabled{true};
   std::atomic<bool> _listening{false};           // the port 53 socket is bound
   uint8_t   _buf[1500];
   Pending   _pend[MAX_PENDING];
-  RuleList  _block, _bypass, _allow;
+  RuleList  _block, _bypass, _allow, _pallow;
   Ring<DnsLogEntry, 60> _log;
   mutable portMUX_TYPE  _logMux = portMUX_INITIALIZER_UNLOCKED;   // _log: only memcpy inside
   mutable portMUX_TYPE  _statMux = portMUX_INITIALIZER_UNLOCKED;  // statUpMs/statUpN, statCacheHit/statCacheMiss

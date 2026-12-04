@@ -242,7 +242,6 @@ void beginPage(const char *title, const char *active, int code, const char *extr
   }
   h += "</nav></header><main>";
   // Open panel: the warning is on Status and Settings only
-  if (!Config::settings.webAuth && (!active[1] || !strcmp(active, "/config"))) h += String("<div class=alert>") + T(WEB_OPEN_WARN) + "</div>";   // open panel
   if (server.hasArg("msg")) h += "<div class=note>" + esc(server.arg("msg")) + "</div>";   // result of the last action
   server.sendContent(h);
 }

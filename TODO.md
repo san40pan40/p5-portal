@@ -11,7 +11,7 @@ Work in batches. One batch = one coder run (or a few, in order), one review, one
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 
-Status on 2026-12-04: Batch 8 complete. Start with **Batch 9**.
+Status on 2026-12-04: Batches 8 and 9 complete. Flash is at 92.0 %. Next: tag v0.5.0 (ask the user), then **Batch 10**.
 
 ### Batch 8. Devices and per-device access — done 2026-12-04
 Not tested with a phone on the AP yet. Manual test (the user, a phone on the AP):
@@ -21,12 +21,7 @@ Not tested with a phone on the AP yet. Manual test (the user, a phone on the AP)
 - [ ] Mode 2: Android "Private DNS" and a manual DNS 8.8.8.8 fail. Mode 0 with the Guard off: a manual DNS 8.8.8.8 works.
 - [ ] The device name shows in the DNS log and the top 10. Allowlist import and export work.
 
-### Batch 9. DNS page extras
-Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
-- [ ] Pause the DNS filter for 10 or 60 minutes, with a "Resume" button and a countdown. Not saved: a restart ends the pause. Device modes and the Guard stay on.
-- [ ] "Allow" button for preset list hits in the DNS log: user list `/allow.txt`, checked before the preset list. The user blocklist still wins.
-- [ ] SafeSearch switch: constant A answers for Google, YouTube and Bing (forcesafesearch / restrict / strict IPs), empty AAAA answer. NVS key `safesrch`.
-- Cost: about 4 KB flash.
+### Batch 9. DNS page extras — done 2026-12-04 (pause, allow list for preset hits, SafeSearch)
 - [ ] Then: README, CHANGELOG, ask the user, tag **v0.5.0**.
 
 ### Batch 10. Full audit after all features (user decision, 2026-12-04)

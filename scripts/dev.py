@@ -315,6 +315,54 @@ def cmd_ota():
     out(f"OTA OK in {time.time() - t:.0f} s")
 
 
+def dns_switch_on(html, action):
+    """True if the switch form with this action is on (its checkbox has "checked")."""
+    a = html.find(f"action='{action}'")
+    return a >= 0 and " checked" in html[a:html.find("</form>", a)]
+
+
+def check_dns_extras(blocked):
+    """Pause, SafeSearch and the preset allowlist. The board must end in the state it started in.
+    Returns the failure count."""
+    bad = 0
+    post = lambda path, body="": request(path, data=body.encode())[0]
+    page = lambda: request("/dns")[2].decode("utf-8", "replace")
+    name = "p5-check.invalid"
+    was_on = dns_switch_on(page(), "/dns/safe")
+    try:
+        # Pause: while paused doubleclick.net resolves; after Resume it is blocked again
+        if blocked and "0.0.0.0" in blocked:
+            post("/dns/pause", "min=10")
+            paused = dns_a("doubleclick.net")
+            post("/dns/resume")
+            again = dns_a("doubleclick.net")
+            if not paused or "0.0.0.0" in paused or not again or "0.0.0.0" not in again:
+                out("FAIL DNS: pause did not unblock, or resume did not block again")
+                bad += 1
+        # SafeSearch: www.google.com gets the address of forcesafesearch.google.com
+        if not was_on:
+            post("/dns/safe")
+        safe = dns_a("www.google.com")
+        if safe != ["216.239.38.120"]:
+            out(f"FAIL DNS: SafeSearch answer for www.google.com is {safe}")
+            bad += 1
+        # Preset allowlist: a rule can be added, is listed and can be removed
+        post("/dns/padd", "domains=" + name)
+        if name not in page():
+            out("FAIL /dns: preset allowlist add")
+            bad += 1
+    finally:
+        post("/dns/resume")
+        post("/dns/pdel", "domain=" + name)
+        if dns_switch_on(page(), "/dns/safe") != was_on:
+            post("/dns/safe")
+        html = page()
+        if name in html or dns_switch_on(html, "/dns/safe") != was_on or "action='/dns/resume'" in html:
+            out("FAIL /dns: the board is not back in its start state")
+            bad += 1
+    return bad
+
+
 def cmd_check():
     bad = 0
     for p in PAGES:
@@ -353,6 +401,7 @@ def cmd_check():
     if not ok or "0.0.0.0" in ok:
         out("FAIL DNS: example.com not resolved")
         bad += 1
+    bad += check_dns_extras(ads)
     # Event log: plain text that starts with log lines (the boot line, or the tail of the previous run)
     code, _, body = request("/api/log")
     if code != 200 or not any(parse_line(s) for s in body.decode("utf-8", "replace").splitlines()[:5]):
@@ -360,7 +409,7 @@ def cmd_check():
         bad += 1
     if bad:
         sys.exit(1)
-    out(f"CHECK OK ({len(PAGES) + 1} pages 200, api + hist + log, gzip css, DNS blocks + resolves)")
+    out(f"CHECK OK ({len(PAGES) + 1} pages 200, api + hist + log, gzip css, DNS blocks + resolves, pause, SafeSearch, allowlist)")
 
 
 def cmd_usb(port, dry_run):
