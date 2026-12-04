@@ -117,7 +117,7 @@ static void handleRoot() {
       p += row(T(ST_MY_IP), join("<b>", WiFi.localIP().toString(), "</b> ",
                                  act && act->st.on ? tag(T(ST_STATIC), "ok") : tag(T(ST_FROM_DHCP))));
       p += row(T(ST_GW_DNS), join(WiFi.gatewayIP().toString(), " / ", WiFi.dnsIP().toString()));
-      p += row("BSSID", WiFi.BSSIDstr());
+      p += row(T(ST_BSSID), WiFi.BSSIDstr());
     }
     p += row(T(ST_DROPS), String(Net::staDrops()));
     p += row(T(ST_KNOWN_NETS), String(cfg.netCount));
@@ -133,17 +133,14 @@ static void handleRoot() {
   p += row(T(ST_NETWORK), join("<b>", esc(WiFi.softAPSSID()), "</b>"));
   p += row(T(ST_PANEL_ADDR), join("http://", WiFi.softAPIP().toString()));
   p += row(T(ST_CHANNEL), sta ? join(WiFi.channel(), " <span class=mut>", T(ST_SAME_AS_ROUTER), "</span>") : String(WiFi.channel()));
-  p += row("NAT", onOff(Net::natOn()));
+  p += row(T(ST_NAT), onOff(Net::natOn()));
   // Read-only summary; the switches are on the linked pages
   p += row(join("<a href=/dns>", T(MENU_FILTER), "</a>"), dns.enabled() && dns.pauseLeftS() ? tag(T(DNS_PAUSED_TAG), "warn") : onOff(dns.enabled(), "bad"));
   p += row(join("<a href=/bypass>", T(MENU_GUARD), "</a>"), onOff(AntiBypass::enabled(), "bad"));
   p += "</table>";
   flushPage(p);
 
-  char cn[40];
-  snprintf(cn, sizeof(cn), T(ST_CONN_FMT), (unsigned)WiFi.softAPgetStationNum(), (unsigned)Config::AP_MAX_CLIENTS);
-  cat(p, "<p class=hint>", cn, "<a href=/devices>", T(ST_DEV_LINK), "</a>. ", T(DV_HINT_NEW), "</p>");
-  p += "</section>";
+  cat(p, "<p class=hint><a href=/devices>", T(ST_DEV_LINK), "</a></p></section>");
   flushPage(p);
 
   // ---- System ----
@@ -178,7 +175,10 @@ static void handleApiStatus() {
   const char *uc = "ok";
   if (!sta && Config::settings.netCount) {             // not connected: same text as the page
     us = uplinkState(uc);
-    us.replace("\"", "'");                       // JSON is not escaped here
+    for (size_t i = 0; i < us.length(); i++) {   // JSON is not escaped here: a bad character becomes "?"
+      const char c = us[i];
+      if (c == '"' || c == '\\' || (uint8_t)c < 0x20) us.setCharAt(i, c == '"' ? '\'' : '?');
+    }
   }
   char j[800];
   snprintf(j, sizeof(j),

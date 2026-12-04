@@ -5,6 +5,7 @@
 #include "devices.h"
 #include "metrics.h"
 #include "preset_lists.h"
+#include "list_hash.h"
 
 namespace Web {
 
@@ -105,14 +106,23 @@ static void handleDns() {
     p += "<tr><td>";
     p += esc(d);
     topNums(p, td[i].n, dns.statBlocked);
-    // "Allow" removes the rule that matched (a truncated name may not match it any more)
+    // "Allow" removes the rule that matched (a truncated name may not match it any more).
+    // A preset list hit has no rule of ours: "Allow" adds the name to the preset allowlist.
     const std::string *r = nullptr;
-    const char *act = nullptr;
+    const char *act = nullptr, *fld = "domain";
+    String val;
     if (len < Metrics::DOMAIN_LEN - 1) {
+      size_t off;
       if ((r = dns.blocklist().match(d, len))) act = "/dns/del";
       else if ((r = dns.bypassList().match(d, len))) act = "/bypass/del?back=/dns";
+      else if (PresetLists::match(d, len, off, ListHash::h48(d, len)) >= 0 && !dns.presetAllow().match(d, len)) {
+        act = "/dns/padd";
+        fld = "domains";
+        val = d;
+      }
+      if (r) val = r->c_str();
     }
-    if (act) p += postBtn(act, T(DNS_ALLOW_BTN), "gh s", "domain", r->c_str());
+    if (act) p += postBtn(act, T(DNS_ALLOW_BTN), "gh s", fld, val);
     p += "</td></tr>";
   }
   topEnd(p, n);
@@ -182,16 +192,14 @@ static void handleDns() {
     p += tag(T(BL_QUEUED), "warn");
   }
   p += "</p>";
-  cat(p, "<p class=hint>", T(BL_FREE), PresetLists::freeKb(), T(BL_OF), PresetLists::totalKb(), T(ST_KB), ". ",
-      T(BL_HINT), "</p></section>");
+  cat(p, "<p class=hint>", T(BL_FREE), PresetLists::freeKb(), T(BL_OF), PresetLists::totalKb(), T(ST_KB), "</p></section>");
   flush(true);
 
   // ---- Recent queries ----
   // Filter row: on phones the input wraps to its own line, the checkbox and Refresh go below it
-  cat(p, card(T(DNS_RECENT)), "<div class=row>"
-      "<input id=lf aria-label='", T(DNS_LOG_FILTER), "' placeholder='", T(DNS_LOG_FILTER), "' oninput=lgf(0)>"
-      "<span class=actions><label class=cb><input type=checkbox id=lb onchange=lgf(0)>", T(DNS_ONLY_BLOCKED), "</label>"
-      "<a class='btn g' href='/dns'>", T(REFRESH), "</a></span></div>"
+  cat(p, card(T(DNS_RECENT)),
+      logFilter(join("<label class=cb><input type=checkbox id=lb onchange=lgf(0)>", T(DNS_ONLY_BLOCKED),
+                     "</label><a class='btn g' href='/dns'>", T(REFRESH), "</a>")),
       "<div class=tw><table id=lg><tr><th>", T(DNS_COL_WHEN), "</th><th>", T(DNS_COL_WHO), "</th><th>", T(DNS_COL_DOMAIN),
       "</th><th></th></tr>");
   uint32_t now = millis();
@@ -218,9 +226,7 @@ static void handleDns() {
   }
   if (dns.logCount() == 0) cat(p, "<tr><td colspan=4 class=mut>", T(DNS_LOG_EMPTY), "</td></tr>");
   // Filter + pages of 20 run in the browser (lgf() in app.js), so the search covers the whole log
-  cat(p, "</table></div><div class=row id=lgp><button class='g s' onclick=lgf(-1)>", T(DNS_NEWER),
-      "</button><span class=hint id=lgn data-a='", T(DNS_JS_PAGE), "' data-b='", T(DNS_JS_OF), "' data-c='", T(DNS_JS_ENTRIES),
-      "'></span><button class='g s' onclick=lgf(1)>", T(DNS_OLDER), "</button></div></section>");
+  cat(p, "</table></div>", jsPager(), "</section>");
   flush(true);
 
   // ---- Blocklist ----
@@ -231,22 +237,11 @@ static void handleDns() {
   cat(p, ruleIo("/dns"), "</section>");
   flush(true);
 
-  // ---- Names allowed from the preset lists (small list: no search, no pages) ----
+  // ---- Names allowed from the preset lists ----
   title = "";
   cat(title, T(DNS_PALLOW), " (", dns.presetAllow().size(), ")");
-  p += card(title.c_str());
-  cat(p, "<p class=hint>", T(DNS_PALLOW_HINT), "</p><div class=tw><table>");
-  const size_t SHOW = 50;                        // the list is small; a long one shows its first rows only
-  size_t seen = 0;
-  dns.presetAllow().forEach([&](const std::string &r) {
-    if (seen++ >= SHOW) return;
-    const String e = esc(r.c_str());
-    cat(p, "<tr><td>", e, "</td><td class=a><form class=i method=POST action='/dns/pdel'><input type=hidden name=domain value='", e,
-        "'><button class='gh s' title='", T(DELETE), "' aria-label='", T(DELETE), "'>&#10005;</button></form></td></tr>");
-    flush();
-  });
-  p += "</table></div>";
-  if (seen > SHOW) cat(p, "<p class=hint>", seen - SHOW, T(DNS_PALLOW_MORE), "</p>");
+  cat(p, card(title.c_str(), " id=alist"), "<p class=hint>", T(DNS_PALLOW_HINT), "</p>");
+  ruleTable(p, dns.presetAllow(), "/dns", "/dns/pdel", "a");
   cat(p, ruleIo("/dns/pa"), "</section>");
   endPage(p);
 }
@@ -257,7 +252,7 @@ static void handleExport() { ruleExport(dns.blocklist(), "blocklist", "p5-blockl
 
 static void handlePAdd() { ruleAdd(dns.presetAllow(), "/dns"); }
 static void handlePDel() { ruleDel(dns.presetAllow(), "/dns"); }
-static void handlePExport() { ruleExport(dns.presetAllow(), "preset allowlist", "p5-allow.txt"); }
+static void handlePExport() { ruleExport(dns.presetAllow(), "preset allowlist", "p5-preset-allow.txt"); }
 
 static void handleToggle() {
   dns.setEnabled(!dns.enabled());

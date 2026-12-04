@@ -21,13 +21,12 @@ static void handleGuard() {
   p += "</div><div class=cols>";
 
   // Switch cards have no header: the switch row is the title
-  cat(p, card(""), toggleRow(T(GD_CARD), on, "/bypass/toggle"), "<p class=hint>", T(GD_INTRO), "</p><ul class=hint><li>",
-      T(GD_LI53), "</li><li>", T(GD_LI853), "</li><li>", T(GD_LIDOH), "</li><li>", T(GD_LIFF), "</li></ul><p class=hint>",
-      T(GD_OUTRO), "</p></section>");
+  cat(p, card(""), toggleRow(T(GD_CARD), on, "/bypass/toggle"), "<p class=hint>", T(GD_INTRO), "</p><details><summary>", T(HOW_IT_WORKS),
+      "</summary><ul class=hint><li>", T(GD_LI53), "</li><li>", T(GD_LI853), "</li><li>", T(GD_LIDOH), "</li><li>", T(GD_LIFF),
+      "</li></ul><p class=hint>", T(GD_OUTRO), "</p></details></section>");
   flushPage(p);
 
-  cat(p, card(""), toggleRow(T(GD_STRICT_CARD), dip, "/bypass/ip"), "<p class=hint>", T(GD_STRICT_TEXT),
-      "</p><p class=hint>", T(GD_STRICT_WARN), "</p></section>");
+  cat(p, card(""), toggleRow(T(GD_STRICT_CARD), dip, "/bypass/ip"), "<p class=hint>", T(GD_STRICT_TEXT), "</p></section>");
   flushPage(p);
 
   p += card(T(GD_ATTEMPTS));
@@ -40,7 +39,7 @@ static void handleGuard() {
       const char *what = a.port == 53 ? "DNS" : a.port == 853 ? "DoT" : "DoH";
       cat(p, "<tr class=b><td class=mut>", fmtDur((t - a.ms) / 1000), "</td><td>",
           IPAddress(ap[0], ap[1], ap[2], a.client).toString(), "</td><td>",
-          IPAddress(a.dst).toString(), ":", a.port, " ", tag(what, "bad"), "</td></tr>");
+          IPAddress(a.dst).toString(), ":", a.port, " ", what, "</td></tr>");
       flushPage(p, 1000);
     }
     p += "</table></div>";
@@ -52,7 +51,7 @@ static void handleGuard() {
 
   // ---- Editable DoH/DoT server list ----
   cat(p, card(join(T(GD_SERVERS), " (", bl.size(), ")").c_str(), " id=list"),
-      "<form method=POST action='/bypass/add'><div class=row><input name=domains placeholder='dns.example.com'>"
+      "<form method=POST action='/bypass/add'><div class=row><input name=domains aria-label='", T(GD_SERVERS), "' placeholder='dns.example.com'>"
       "<button>", T(ADD), "</button></div></form><p class=hint>", T(GD_RULES_HINT), "<br><code>",
       DnsFilter::firefoxCanary().c_str(), "</code>", T(GD_CANARY_HINT), "</p>");
   ruleTable(p, bl, "/bypass", "/bypass/del");

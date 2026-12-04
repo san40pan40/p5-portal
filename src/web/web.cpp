@@ -417,9 +417,30 @@ String toggleRow(const char *title, bool on, const char *action, const char *hin
          "</button></noscript></form>";
 }
 
+// Why the last change of the list is not in flash, or nullptr when all is well
+static const char *saveProblem(const RuleList &l) {
+  if (l.truncated()) return T(LIST_TRUNCATED);
+  return l.lastSaveOk() ? nullptr : T(SAVE_FAILED);
+}
+
 String saveAlert(const RuleList &l) {
-  if (l.truncated()) return String("<div class=alert>") + T(LIST_TRUNCATED) + "</div>";
-  return l.lastSaveOk() ? String() : String("<div class=alert>") + T(SAVE_FAILED) + "</div>";
+  const char *m = saveProblem(l);
+  return m ? join("<div class=alert>", m, "</div>") : String();
+}
+
+// Filter row of the DNS log and the event log. The input comes first and wraps to its own line on phones.
+// extra = the controls after it (checkbox, selects, buttons).
+String logFilter(const String &extra) {
+  return join("<div class=row><input id=lf aria-label='", T(DNS_LOG_FILTER), "' placeholder='", T(DNS_LOG_FILTER),
+              "' oninput=lgf(0)><span class=actions>", extra, "</span></div>");
+}
+
+// Pager of the same two logs (lgf() in app.js fills the page text and the "nothing found" row)
+String jsPager() {
+  return join("<div class=row id=lgp><button class='g s' onclick=lgf(-1)>", T(DNS_NEWER),
+              "</button><span class=hint id=lgn data-a='", T(DNS_JS_PAGE), "' data-b='", T(DNS_JS_OF), "' data-c='",
+              T(DNS_JS_ENTRIES), "' data-f='", T(LIST_NOTHING_FOUND), "'></span><button class='g s' onclick=lgf(1)>",
+              T(DNS_OLDER), "</button></div>");
 }
 
 String blockedLabel() {
@@ -428,16 +449,16 @@ String blockedLabel() {
   return buf;
 }
 
-// Rule list table (declared in web.h)
-void ruleTable(String &p, const RuleList &l, const char *page, const char *delAction) {
+// Rule list table (declared in web.h). pre = prefix of the query names (pre "a": ?aq= and ?ap=).
+void ruleTable(String &p, const RuleList &l, const char *page, const char *delAction, const char *pre) {
   const size_t PER = 20;
-  String q = server.arg("q");
+  const String kq = String(pre) + "q", kp = String(pre) + "p", anchor = String("#") + pre + "list";
+  String q = server.arg(kq);
   q.toLowerCase();
-  p += "<form method=GET action='" + String(page) + "#list' class=row>"
-       "<input name=q value='" + esc(q) + "' placeholder='" + T(LIST_SEARCH) + "'><button class=g>" +
-       T(LIST_FIND) + "</button></form>";
+  cat(p, "<form method=GET action='", page, anchor, "' class=row><input name=", kq, " value='", esc(q), "' placeholder='",
+      T(LIST_SEARCH), "' aria-label='", T(LIST_SEARCH), "'><button class=g>", T(LIST_FIND), "</button></form>");
 
-  size_t matched, pg = server.arg("p").toInt();
+  size_t matched, pg = server.arg(kp).toInt();
   auto rules = l.page(q, pg, PER, matched);      // pg moves to the last page if the list shrank
   size_t pages = matched ? (matched + PER - 1) / PER : 1;
 
@@ -445,33 +466,25 @@ void ruleTable(String &p, const RuleList &l, const char *page, const char *delAc
   for (const std::string *r : rules) {
     const String e = esc(r->c_str());
     // Icon-only ghost button (✕): the word goes into title / aria-label
-    p += "<tr><td>";
-    p += e;
-    p += "</td><td class=a><form class=i method=POST action='";
-    p += delAction;
-    p += "'><input type=hidden name=domain value='";
-    p += e;
-    p += "'><button class='gh s' title='";
-    p += T(DELETE);
-    p += "' aria-label='";
-    p += T(DELETE);
-    p += "'>&#10005;</button></form></td></tr>";
+    cat(p, "<tr><td>", e, "</td><td class=a><form class=i method=POST action='", delAction,
+        "'><input type=hidden name=domain value='", e, "'><button class='gh s' title='", T(DELETE), "' aria-label='",
+        T(DELETE), "'>&#10005;</button></form></td></tr>");
     flushPage(p, 1000);
   }
-  if (rules.empty()) p += String("<tr><td class=mut>") + (q.length() ? T(LIST_NOTHING_FOUND) : T(LIST_EMPTY)) + "</td></tr>";
+  if (rules.empty()) cat(p, "<tr><td class=mut>", q.length() ? T(LIST_NOTHING_FOUND) : T(LIST_EMPTY), "</td></tr>");
   p += "</table></div>";
   // Pager below the list: Previous and Next are always there (disabled at the ends)
   if (pages > 1) {
-    String base = String(page) + "?q=" + urlEncode(q) + "&p=";
+    String base = join(page, "?", kq, "=", urlEncode(q), "&", kp, "=");
     auto btn = [&](bool on, size_t to, const char *text) {
-      p += on ? "<a class='btn g s' href='" + base + String(to) + "#list'>" + text + "</a>"
-              : String("<button class='g s' disabled>") + text + "</button>";
+      if (on) cat(p, "<a class='btn g s' href='", base, to, anchor, "'>", text, "</a>");
+      else cat(p, "<button class='g s' disabled>", text, "</button>");
     };
     p += "<div class=row>";
     btn(pg > 0, pg - 1, T(LIST_PREV));
     char info[48];
     snprintf(info, sizeof(info), T(LIST_PAGE_FMT), (unsigned)(pg + 1), (unsigned)pages);
-    p += String("<span class=hint>") + info + "</span>";
+    cat(p, "<span class=hint>", info, "</span>");
     btn(pg + 1 < pages, pg + 1, T(LIST_NEXT));
     p += "</div>";
   }
@@ -480,8 +493,8 @@ void ruleTable(String &p, const RuleList &l, const char *page, const char *delAc
 // ================================================================ shared actions
 // ". <why>" when the last change was not saved to flash, else ""
 static String notSaved(const RuleList &l) {
-  if (l.truncated()) return String(". ") + T(LIST_TRUNCATED);
-  return l.lastSaveOk() ? String() : String(". ") + T(SAVE_FAILED);
+  const char *m = saveProblem(l);
+  return m ? String(". ") + m : String();
 }
 
 void ruleAdd(RuleList &l, const char *page) {

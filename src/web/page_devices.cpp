@@ -17,23 +17,24 @@ static void connectedCard(String &p) {
   if (!Devices::clientCount()) {
     cat(p, "<p class=hint>", T(DV_NONE_CONN), "</p>");
   } else {
-    cat(p, "<div class=tw><table><tr><th>", T(DV_COL_DEVICE), "</th><th>IP</th><th>", T(DV_COL_SIGNAL),
-        "</th><th>", T(DV_COL_TIME), "</th><th></th></tr>");
+    cat(p, "<div class=tw><table id=cl><tr><th>", T(DV_COL_DEVICE), "</th><th class=n>", T(DV_COL_SIGNAL),
+        "</th><th class=n>", T(DV_COL_TIME), "</th><th></th></tr>");
     for (uint8_t i = 0; i < Devices::clientCount(); i++) {
       const Devices::Client &c = Devices::client(i);
       const int k = Devices::findKnown(c.mac);
       const String mac = macStr(c.mac);
       String who = k >= 0 && Devices::known(k).name[0] ? join("<b>", esc(Devices::known(k).name), "</b>") : mac;
       if (k < 0) cat(who, " ", tag(T(DV_NEW), "bad"));
-      cat(p, "<tr><td>", who, "</td><td>");
-      if (c.ip) p += IPAddress(c.ip).toString(); else p += "—";
-      cat(p, "</td><td class=", rssiClass(c.rssi), ">", c.rssi, " dBm</td><td class=mut>", fmtDur((millis() - c.sinceMs) / 1000),
-          "</td><td>", k < 0 ? postBtn("/devices/allow", T(DV_ALLOW), "gh s", "mac", mac)
-                             : postBtn("/devices/kick", T(DV_KICK), "gh s", "mac", mac), "</td></tr>");
+      cat(who, "<br><small class=mut>", c.ip ? IPAddress(c.ip).toString() : String("—"), "</small>");
+      cat(p, "<tr><td>", who, "</td><td class='n ", rssiClass(c.rssi), "'>", c.rssi, " dBm</td><td class='n mut'>",
+          fmtDur((millis() - c.sinceMs) / 1000), "</td><td class=a>",
+          k < 0 ? postBtn("/devices/allow", T(DV_ALLOW), "gh s", "mac", mac)
+                : postBtn("/devices/kick", T(DV_KICK), "gh s", "mac", mac), "</td></tr>");
     }
     p += "</table></div>";
   }
-  cat(p, "<p class=hint>", T(DV_HINT_NEW), "</p></section>");
+  cat(p, "<details><summary>", T(HOW_IT_WORKS), "</summary><p class=hint>", T(DV_HINT_NEW), "</p><p class=hint>",
+      T(DV_HINT_PRIVATE), "</p><p class=hint>", T(DV_HINT_SCOPE), " ", T(DV_HINT_KICK), "</p></details></section>");
 }
 
 static void knownCard(String &p) {
@@ -56,7 +57,7 @@ static void knownCard(String &p) {
         "<details><summary>", T(DV_RENAME), "</summary><form method=POST action='/devices/rename'>", hiddenMac(d.mac),
         "<label class=f><span>", T(DV_NAME), "</span><input name=name maxlength=24 value='", esc(d.name),
         "'></label><div class=actions><button class=g>", T(DV_RENAME), "</button></div></form></details>"
-        "<div class=actions>", postBtn("/devices/forget", T(DV_FORGET), "r", "mac", mac, T(DV_FORGET_CONFIRM)),
+        "<div class=actions>", postBtn("/devices/forget", T(DV_FORGET), "r ml", "mac", mac, T(DV_FORGET_CONFIRM)),
         "</div></details>");
   }
   p += "</div></section>";
@@ -71,15 +72,15 @@ static void handleDevices() {
   flushPage(p);
   knownCard(p);
   flushPage(p);
-  cat(p, card(""), "<p class=hint>", T(DV_HINT_PRIVATE), "</p><p class=hint>", T(DV_HINT_SCOPE), " ", T(DV_HINT_KICK),
-      "</p></section></div>");
+  p += "</div>";
   flushPage(p);
   cat(p, card(join(T(DV_ALLOWLIST), " (", dns.allowList().size(), ")").c_str(), " id=list"), "<p class=hint>",
       T(DV_ALLOWLIST_HINT), "</p>");
-  ruleTable(p, dns.allowList(), "/devices", "/devices/adel");
   cat(p, "<form method=POST action='/devices/aadd'><label class=f><span>", T(DNS_DOMAINS),
       "</span><textarea name=domains rows=2 placeholder='example.com&#10;*.example.com'></textarea></label>"
-      "<div class=actions><button>", T(DNS_ADD_BTN), "</button></div></form>", ruleIo("/devices"), "</section>");
+      "<div class=actions><button>", T(DNS_ADD_BTN), "</button></div></form>");
+  ruleTable(p, dns.allowList(), "/devices", "/devices/adel");
+  cat(p, ruleIo("/devices"), "</section>");
   endPage(p);
 }
 

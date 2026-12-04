@@ -135,4 +135,5 @@ tr[data-d] td.mut,tr.b td.mut{white-space:nowrap}
 .lg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 4px 0 8px}
 .tt{position:absolute;top:4px;transform:translateX(-50%);padding:2px 8px;border-radius:6px;background:var(--card);border:1px solid var(--line);font-size:12px;font-weight:500;white-space:nowrap;pointer-events:none}
 /* Phones: the query log drops the client column, so domains get the width */
-@media(max-width:520px){#lg:not([data-e]) td:nth-child(2),#lg:not([data-e]) th:nth-child(2){display:none}}
+@media(max-width:520px){#lg:not([data-e]) td:nth-child(2),#lg:not([data-e]) th:nth-child(2),#lg[data-e] td:nth-child(3),#lg[data-e] th:nth-child(3){display:none}}
+@media(max-width:520px){#cl td:nth-child(3),#cl th:nth-child(3){display:none}}

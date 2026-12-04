@@ -31,7 +31,7 @@ static String checkbox(const char *name, bool on, const char *text) {
 // Password input. It never carries the stored value. app.js adds a show/hide button.
 static String passInput(const char *name, const char *extra) {
   String r;
-  cat(r, "<input name=", name, " type=password autocomplete=new-password", extra, ">");
+  cat(r, "<input name=", name, " type=password autocomplete=new-password data-sh='", T(CF_SHOW_PASS), "'", extra, ">");
   return r;
 }
 
@@ -212,7 +212,7 @@ static bool fwBlock(String &b) {
     cat(b, "<p class=hint>", T(FW_LATEST), "<b>", esc(st.latest), "</b> ");
     if (nw == 1) b += tag(T(FW_NEWER), "warn");
     else if (nw == 0) b += tag(T(FW_UPTODATE), "ok");
-    else if (nw == 2) b += tag(T(FW_OLDER), "ok");
+    else if (nw == 2) b += tag(T(FW_OLDER));
     b += "</p>";
     offer = nw == 1 || nw == -1;
     if (offer)
@@ -275,20 +275,7 @@ static void handleConfig() {
   cat(f, "<input name=ap_ssid minlength=1 maxlength=32 required value='", esc(s.apSsid), "'>");
   cat(b, field(I18n::CF_AP_SSID, f), passChange(T(CF_PASS_SAVED), I18n::CF_AP_PASS, "ap_pass", WIFI_LEN),
       "<p class=hint>", T(CF_SAVE_HINT), "</p><div class=actions><button>", T(CF_SAVE_BTN), "</button></div></form>");
-  // Transmit power: its own form, it applies at once without a restart
-  {
-    static const I18n::Str TXP_TEXT[] = {I18n::CF_TXP_NORMAL, I18n::CF_TXP_AUTO, I18n::CF_TXP_LOW};
-    b += "<form method=POST action='/save/txp'>";
-    String sel = "<select name=txp>";
-    for (uint8_t i = 0; i < 3; i++)
-      cat(sel, "<option value=", i, s.txPower == i ? " selected>" : ">", I18n::t(TXP_TEXT[i]));
-    sel += "</select>";
-    const int8_t q = Net::txPowerQ();
-    String now;
-    cat(now, q / 4, q % 4 ? ".5" : "", " dBm (", I18n::t(TXP_TEXT[s.txPower]), ")");
-    cat(b, field(I18n::CF_TXP, sel), "<p class=hint>", T(CF_TXP_HINT), "</p><table>", row(T(CF_TXP_NOW), now),
-        "</table><div class=actions><button class=g>", T(SAVE), "</button></div></form></section>");
-  }
+  b += "</section>";
   flushPage(b);
   // Login and password first (the hint says: change them before the login is on), the switch below
   f = "";
@@ -304,6 +291,23 @@ static void handleConfig() {
   cat(b, card(T(CF_SYS_CARD), " id=sys"), "<p class=hint>", T(CF_OTA_BUILD), "<b>" FW_VERSION "</b> (" __DATE__ ")",
       T(CF_OTA_FREE), ESP.getFreeSketchSpace() / 1024, T(ST_KB), ".</p>",
       toggleRow(T(CF_LED), s.led, "/save/led", T(CF_LED_HINT)));
+  // Transmit power: its own form, it applies at once without a restart
+  {
+    static const I18n::Str TXP_TEXT[] = {I18n::CF_TXP_NORMAL, I18n::CF_TXP_AUTO, I18n::CF_TXP_LOW};
+    b += "<form method=POST action='/save/txp'>";
+    String sel = "<select name=txp>";
+    for (uint8_t i = 0; i < 3; i++)
+      cat(sel, "<option value=", i, s.txPower == i ? " selected>" : ">", I18n::t(TXP_TEXT[i]));
+    sel += "</select>";
+    // Power in use: dBm and mW, the limit of the chip, and the mode. The quarter-dBm value is rounded to a whole dBm for the table.
+    static const uint8_t MW[] = {1, 1, 2, 2, 3, 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 32, 40, 50, 63, 79, 100};
+    const int8_t q = Net::txPowerQ();
+    const int dbm = constrain((q + 2) / 4, 0, 20);
+    String now;
+    cat(now, q / 4, q % 4 ? ".5" : "", " dBm (", MW[dbm], " mW)", T(CF_TXP_OF), "20 dBm · ", I18n::t(TXP_TEXT[s.txPower]));
+    cat(b, field(I18n::CF_TXP, sel), "<p class=hint>", T(CF_TXP_HINT), "</p><table>", row(T(CF_TXP_NOW), now),
+        "</table><div class=actions><button class=g>", T(SAVE), "</button></div></form>");
+  }
   // Actions: Check for updates (primary unless Install is offered), Restart apart on the right.
   // The manual file upload and the password recovery are rare: collapsed.
   const bool inst = fwBlock(b);
@@ -433,15 +437,13 @@ static void handleSaveWeb() {
 // Status LED switch: applies at once (Board::loop reads the setting)
 static void handleLed() {
   settings.led = !settings.led;
-  Config::save();
-  redirectMsg("/config", T(CF_SAVED));
+  finishToggle("/config", settings.led, T(CF_LED_ON), T(CF_LED_OFF));
 }
 
 // Login switch. After "on" the browser asks for the login on the next page.
 static void handleWebAuth() {
   settings.webAuth = !settings.webAuth;
-  Config::save();
-  redirectMsg("/config", T(CF_SAVED));
+  finishToggle("/config", settings.webAuth, T(CF_AUTH_ON), T(CF_AUTH_OFF));
 }
 
 // ---------------------------------------------------------------- OTA

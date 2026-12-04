@@ -5,7 +5,7 @@
 
 namespace Web {
 
-static const char *const TAGS[] = {"sys", "cfg", "net", "dns", "list", "ota", "web", "idf"};
+static const char *const TAGS[] = {"sys", "cfg", "net", "dns", "list", "ota", "web", "idf", "dev"};
 
 // One log line "  12.345 W net  text" -> one table row. data-l = level (1..4), data-t = tag.
 struct Rows { String p; bool any = false; };
@@ -25,9 +25,8 @@ static void addRow(const char *l, size_t, void *ctx) {
   String tagName = te ? String(tg).substring(0, te - tg) : String(tg);
   const char *text = te ? te : "";
   while (*text == ' ') text++;
-  p += String("<tr data-l=") + n + " data-t=" + esc(tagName) + "><td class=n>" + esc(fmtDur(strtoul(l, nullptr, 10))) +
-       "</td><td>" + tag(I18n::t(W[n - 1]), C[n - 1]) + "</td><td class=mut>" + esc(tagName) + "</td><td>" +
-       esc(text) + "</td></tr>";
+  cat(p, "<tr data-l=", n, " data-t=", esc(tagName), "><td class=n>", esc(fmtDur(strtoul(l, nullptr, 10))), "</td><td>",
+      tag(I18n::t(W[n - 1]), C[n - 1]), "</td><td class=mut>", esc(tagName), "</td><td>", esc(text), "</td></tr>");
   flushPage(p, 1024);
 }
 
@@ -47,22 +46,19 @@ static void handleLog() {
   // Filter row: on phones the input wraps to its own line, the selects go below it
   Rows r;
   String &p = r.p;
-  p = card(T(LOG_CARD)) + "<div class=row><input id=lf aria-label='" + T(DNS_LOG_FILTER) + "' placeholder='" +
-             T(DNS_LOG_FILTER) + "' oninput=lgf(0)><span class=actions><select id=ll aria-label='" + T(LOG_COL_LEVEL) +
-             "' onchange=lgf(0)><option value=9>" + T(LOG_ALL_LEVELS) + "<option value=1>" + T(LOG_ERRORS) +
-             "<option value=2>" + T(LOG_WARNINGS) + "<option value=3>" + T(LOG_INFOS) + "</select><select id=lt aria-label='" +
-             T(LOG_COL_TAG) + "' onchange=lgf(0)><option value=''>" + T(LOG_ALL_TAGS);
-  for (const char *t : TAGS) p += String("<option>") + t;
-  p += String("</select></span></div><div class=tw><table id=lg data-e=") + e + "><tr><th class=n>" + T(LOG_COL_TIME) +
-       "</th><th>" + T(LOG_COL_LEVEL) + "</th><th>" + T(LOG_COL_TAG) + "</th><th>" + T(LOG_COL_TEXT) + "</th></tr>";
+  String sel;
+  cat(sel, "<select id=ll aria-label='", T(LOG_COL_LEVEL), "' onchange=lgf(0)><option value=9>", T(LOG_ALL_LEVELS),
+      "<option value=1>", T(LOG_ERRORS), "<option value=2>", T(LOG_WARNINGS), "<option value=3>", T(LOG_INFOS),
+      "</select><select id=lt aria-label='", T(LOG_COL_TAG), "' onchange=lgf(0)><option value=''>", T(LOG_ALL_TAGS));
+  for (const char *t : TAGS) cat(sel, "<option>", t);
+  sel += "</select>";
+  cat(p, card(T(LOG_CARD)), logFilter(sel), "<div class=tw><table id=lg data-e=", e, "><tr><th class=n>", T(LOG_COL_TIME),
+      "</th><th>", T(LOG_COL_LEVEL), "</th><th>", T(LOG_COL_TAG), "</th><th>", T(LOG_COL_TEXT), "</th></tr>");
   Log::forEach(0, e, addRow, &r);
-  if (!r.any) p += String("<tr id=l0><td colspan=4 class=mut>") + T(LOG_EMPTY) + "</td></tr>";
-  p += String("</table></div><div class=row id=lgp><button class='g s' onclick=lgf(-1)>") + T(DNS_NEWER) +
-       "</button><span class=hint id=lgn data-a='" + T(DNS_JS_PAGE) + "' data-b='" + T(DNS_JS_OF) + "' data-c='" +
-       T(DNS_JS_ENTRIES) + "'></span><button class='g s' onclick=lgf(1)>" + T(DNS_OLDER) + "</button></div>"
-       "<p class=hint>" + T(LOG_HINT) + "</p><div class=row><a class='btn g' href='/api/log' download=p5-log.txt>" +
-       T(LOG_DOWNLOAD) + "</a></div><details><summary>" + T(LOG_CLEAR) + "</summary>" +
-       postBtn("/log/clear", T(LOG_CLEAR_BTN), "r", nullptr, "", T(LOG_CLEAR_Q)) + "</details></section>";
+  if (!r.any) cat(p, "<tr id=l0><td colspan=4 class=mut>", T(LOG_EMPTY), "</td></tr>");
+  cat(p, "</table></div>", jsPager(), "<p class=hint>", T(LOG_HINT), "</p><div class=row><a class='btn g' href='/api/log' download=p5-log.txt>",
+      T(LOG_DOWNLOAD), "</a></div><details><summary>", T(LOG_CLEAR), "</summary>",
+      postBtn("/log/clear", T(LOG_CLEAR_BTN), "r", nullptr, "", T(LOG_CLEAR_Q)), "</details></section>");
   endPage(p);
 }
 

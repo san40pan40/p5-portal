@@ -1,7 +1,7 @@
 #pragma once
 /*
  * Log — one event log for all modules: LOGE / LOGW / LOGI / LOGD(tag, fmt, ...).
- * Tag = module: sys, cfg, net, dns, list, ota, web, idf. A line: "uptime level tag text".
+ * Tag = module: sys, cfg, net, dns, list, ota, web, idf, dev. A line: "uptime level tag text".
  * Lines go to a ring in PSRAM (old lines are overwritten) and to Serial.
  * The last 4 KB also go to RTC memory. They stay after a crash or a software restart,
  * and the next run starts its log with them. Writes are thread-safe and never allocate.
