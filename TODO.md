@@ -30,15 +30,15 @@ Use p5-architect for the analysis and p5-coder for the fixes. Measure before and
 - [ ] Feature review: for each page and module, check the design against its use. Find bugs, edge cases and dead code.
 - [x] Code size step 1: sscanf removed (`parse_min.h`), −15.9 KB, now 91.0 %. A bit-bang LED driver saved nothing (the core keeps RMT linked), reverted.
 - Decision (2026-12-04, the user left it to Claude): no `custom_sdkconfig` (core rebuild). It saves 65–100 KB, but slows every build and the CI. The project has all its features, so 91 % is sufficient.
-- [ ] Code size step 2: page handlers (`page_config/dns/status/devices.cpp`, 3.5–9.5 KB each): replace chained `String +` expressions with `p +=`. Optional: Basic auth without `WebServer::authenticate` (MD5/digest, 3–5 KB).
+- [x] Code size step 2: page handlers with `cat`/`join` (−8.3 KB), Basic auth only (−11.4 KB). Now 89.8 %.
 - [ ] Refactoring: shared helpers, long functions, module borders, globals. No behavior changes in this step.
-- [ ] Rule list swap: `RuleList` load and import change the live set in place. The DNS task then sees an empty or partial list for a short time. Build the new set apart and swap it under one short lock, as `PresetLists` does. Check the heap peak during the swap.
+- [x] Rule list swap: a replace import and a reload build apart and swap under one lock. Rules use internal RAM (about 52 B each). Rules in PSRAM: only if a user needs more than about 1500 rules.
 - [ ] Speed: DNS answer time (`dns_probe.py`), page load time, NAT throughput (iperf through the AP), lock wait times.
 - [ ] Heat and power: measure the current and the chip temperature (internal sensor). Try CPU 160 MHz or 80 MHz, Wi-Fi TX power, LED brightness, idle task wakeups. Keep the settings that do not reduce the speed.
 - [ ] Memory: free heap and the largest free block over 24 h, task stack high-water marks, PSRAM use. Remove leaks and fragmentation. If internal RAM is low, move the user rule lists to PSRAM.
 - [ ] Stability: 24 h soak test with clients (uplink loss, upstream DNS down, roaming, OTA). Check watchdog resets and crash logs. Test serve-stale: disconnect the home router from the internet.
-- [ ] Security: panel auth, input checks on all forms and uploads, request size limits, CSRF on POST, OTA file check. Add a time limit for one upload in `routeUpload`: a slow client now holds the single-thread web server.
-- [ ] Flash wear: count NVS and LittleFS writes per day. Do not write when the value did not change.
+- [x] Security: upload time and size limits, server-side field checks, Basic auth only. CSRF check and login rate limit were already there.
+- [x] Flash wear: NVS skips equal values. One rule change rewrites one LittleFS file. This is one write per click, so no debounce.
 - [ ] UI consistency: every page against `docs/ui-rules.md`, empty states, error messages, phone screen width.
 - [ ] Tests: add native tests for pure code that has none. Add board checks to `dev.py check` for each new feature. `dns_probe.py blackhole`: use a larger name pool, because the cache absorbs the small list in 1–2 s.
 
