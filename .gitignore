@@ -9,7 +9,7 @@ dump/
 tools/
 
 # Local release artifacts (uploaded to GitHub Releases by hand)
-release/
+/release/
 
 # Editor / tooling caches
 .cache/
