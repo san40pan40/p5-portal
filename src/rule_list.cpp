@@ -17,8 +17,15 @@ bool ruleIsIpLiteral(const char *t, size_t n) {
 uint32_t ruleFreeHeap() { return ESP.getFreeHeap(); }
 
 // ================================================================ changes
-// Many lines (the add form). Like load(), the lock covers each RAM change, not the whole parse:
-// a paste of a few thousand domains must not delay DNS answers for one long lock hold.
+// The DNS task must never see a half-built list. A replace import and load() build the new set
+// apart (no lock) and swap it in under one short lock. An add only grows the live set, so a
+// partial state is a subset of the final one: the lock covers each chunk, not the whole parse.
+void RuleList::swapIn(RuleCore &fresh) {
+  DnsLock::Write w;
+  swapRules(fresh);
+}                                                // the old rules die in `fresh`, after the lock
+
+// Many lines (the add form).
 int RuleList::add(const String &text) {
   static const size_t CHUNK = 1024;
   const char *s = text.c_str();
@@ -49,31 +56,58 @@ int RuleList::add(const String &text) {
 }
 
 void RuleList::importBegin(bool replace) {
-  DnsLock::Write w;
-  RuleCore::importBegin(replace);
+  _stage.reset();
+  _impNoMem = false;
+  if (replace) {                                 // new set apart; the live list stays until importEnd
+    _stage.reset(new RuleCore());
+    _stage->importBegin(false);
+  } else {
+    DnsLock::Write w;
+    RuleCore::importBegin(false);
+  }
 }
 
 void RuleList::importData(const uint8_t *buf, size_t len) {
-  DnsLock::Write w;                              // replace mode clears the rules at the first valid line
-  RuleCore::importData(buf, len);
+  if (_stage) {
+    _stage->importData(buf, len);
+  } else {
+    DnsLock::Write w;
+    RuleCore::importData(buf, len);
+  }
 }
 
 bool RuleList::importEnd() {
-  {
-    DnsLock::Write w;
-    importFinish();
+  if (_stage) {
+    _stage->importFinish();
+    if (_stage->limitHit() && _stage->size() < MAX_RULES) {
+      _impNoMem = true;                          // free heap ended the parse: a cut list must not replace the old one
+      importReset();                             // the counters of the live set: all zero
+    } else {
+      copyImportCounts(*_stage);
+      if (importAdded()) swapIn(*_stage);        // no valid rule: keep the old list
+    }
+    _stage.reset();
+  } else {
+    {
+      DnsLock::Write w;
+      importFinish();
+    }
   }
   if (importAdded()) save();
   return importAdded() > 0;
 }
 
-// The upload broke off: drop what was parsed (replace may have cleared the list) and reload the file
+// The upload broke off: drop the new set. A replace never touched the live list.
 void RuleList::importAbort() {
-  {
-    DnsLock::Write w;
-    importReset();
+  if (_stage) {
+    _stage.reset();
+  } else {
+    {
+      DnsLock::Write w;
+      importReset();
+    }
+    load();                                      // an add may have changed the RAM list: reload the file
   }
-  load();                                        // takes the lock itself
 }
 
 bool RuleList::remove(const String &rule) {
@@ -142,12 +176,8 @@ bool fsReplace(const char *tmp, const char *dst) {
   return ok;
 }
 
-// The lock covers each RAM change, not the file reads: DNS answers between the blocks
+// The new set is built apart from the live one; one short lock swaps it in.
 bool RuleList::load() {
-  {
-    DnsLock::Write w;
-    clearRules();
-  }
   // If power was lost between remove and rename, only the temp file exists
   String tmp = String(_file) + ".tmp";
   String path = LittleFS.exists(_file) ? String(_file) : LittleFS.exists(tmp) ? tmp : String();
@@ -157,23 +187,19 @@ bool RuleList::load() {
   }
   File f = LittleFS.open(path, "r");
   if (!f) return false;
-  {
-    DnsLock::Write w;
-    loadBegin(f.size());
-  }
+  RuleCore fresh;
+  fresh.loadBegin(f.size());
   // Read in 1 KB blocks and split lines ourselves (byte-by-byte Stream reads are very slow).
   uint8_t buf[1024];
-  while (!_full) {                               // at the limit: keep what fits, skip the rest
+  while (!fresh.limitHit()) {                    // at the limit: keep what fits, skip the rest
     size_t n = f.read(buf, sizeof(buf));
     if (!n) break;
-    DnsLock::Write w;
-    loadData(buf, n);
+    fresh.loadData(buf, n);
+    feedWdt();
   }
-  {
-    DnsLock::Write w;
-    loadEnd();
-  }
+  fresh.loadEnd();
   f.close();
+  swapIn(fresh);
   if (_full) LOGW("list", "%s: limit reached, loaded %u rules, saving disabled", _file, (unsigned)size());
   return true;
 }

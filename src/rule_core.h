@@ -62,6 +62,10 @@ public:
   static bool normalize(const char *t, size_t n, std::string &out);   // token -> rule; false if invalid
   bool erase(const std::string &rule);
   void clearRules();
+  // Exchange the rules with another set in O(1). Pointers to rules stay valid (they follow the nodes).
+  // RuleList builds a new set apart and swaps it in under one short lock.
+  void swapRules(RuleCore &o);
+  void copyImportCounts(const RuleCore &o) { _impAdded = o._impAdded; _impSkipped = o._impSkipped; }
 
 protected:
   bool insert(const std::string &rule, bool heapFloor = true);   // into _set and, if needed, _wild

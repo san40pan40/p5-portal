@@ -540,6 +540,7 @@ struct RuleImport : Upload {
     ran = aborted = false;
     if (!wasRun) return redirectMsg(page, T(RULES_NONE_ADDED));
     if (wasAborted) return redirectMsg(page, T(IMP_ABORTED));
+    if (l.importNoMem()) return redirectMsg(page, T(IMP_NOMEM));
     String m = T(IMP_ADDED) + String(l.importAdded()) + T(IMP_SKIPPED) + String(l.importSkipped());
     if (l.limitHit()) m += T(RULES_LIMIT);
     if (l.importAdded()) m += notSaved(l);

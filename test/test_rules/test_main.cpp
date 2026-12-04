@@ -242,6 +242,20 @@ static void test_heap_floor() {
   TEST_ASSERT_EQUAL_UINT32(1, r.size());
 }
 
+static void test_swap_rules() {
+  RuleCore a, b;
+  addStr(a, "old.com");
+  addStr(b, "*raw.net\nnew.com");
+  a.swapRules(b);
+  TEST_ASSERT_TRUE(hit(a, "new.com"));
+  TEST_ASSERT_TRUE(hit(a, "x.raw.net"));          // the raw-suffix list moved with the set
+  TEST_ASSERT_FALSE(hit(a, "old.com"));
+  TEST_ASSERT_TRUE(hit(b, "old.com"));
+  TEST_ASSERT_FALSE(hit(b, "x.raw.net"));
+  TEST_ASSERT_TRUE(a.erase("*raw.net"));          // pointers in the raw list stay valid
+  TEST_ASSERT_FALSE(hit(a, "x.raw.net"));
+}
+
 int main(int, char **) {
   UNITY_BEGIN();
   RUN_TEST(test_normalize_valid);
@@ -257,5 +271,6 @@ int main(int, char **) {
   RUN_TEST(test_load);
   RUN_TEST(test_limit_max_rules);
   RUN_TEST(test_heap_floor);
+  RUN_TEST(test_swap_rules);
   return UNITY_END();
 }

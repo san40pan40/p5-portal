@@ -193,6 +193,13 @@ void RuleCore::clearRules() {
   _truncated = false;                            // an explicit reset/replace may rewrite the file
 }
 
+void RuleCore::swapRules(RuleCore &o) {
+  _set.swap(o._set);
+  _wild.swap(o._wild);
+  std::swap(_full, o._full);
+  std::swap(_truncated, o._truncated);
+}
+
 void RuleCore::forEach(const std::function<void(const std::string &)> &f) const {
   for (auto &s : _set) f(s);
 }

@@ -9,6 +9,7 @@
  */
 #include <Arduino.h>
 #include "rule_core.h"
+#include <memory>
 
 class RuleList : protected RuleCore {
 public:
@@ -28,23 +29,27 @@ public:
   bool load();                                    // from the file; no file -> the default list
   void resetToDefaults();                         // restore the default list and save it
   int  add(const String &text);                   // many rules (hosts format too); returns how many were added
-  void importBegin(bool replace);                 // see RuleCore; these take DnsLock::Write
+  void importBegin(bool replace);                 // replace: parse apart, swap in at importEnd. Add: in place
   void importData(const uint8_t *buf, size_t len);
   bool importEnd();                               // true if anything was added; saves once
-  void importAbort();                             // upload broke off: reload the saved file, save nothing
+  void importAbort();                             // upload broke off: drop the new set, save nothing
   bool remove(const String &rule);
   std::vector<const std::string *> page(const String &q, size_t &pg, size_t per, size_t &matched) const {
     return RuleCore::page(q.c_str(), pg, per, matched);
   }
+  bool   importNoMem() const { return _impNoMem; } // a replace did not fit next to the old list: nothing changed
   bool   lastSaveOk() const { return _saveOk; }   // false also when a truncated list refused to save
 
 private:
   bool save();
+  void swapIn(RuleCore &fresh);                   // one short DnsLock::Write
 
   const char        *_file;
   const char *const *_defaults;
   size_t             _defaultCount;
   bool               _saveOk = true;
+  bool               _impNoMem = false;
+  std::unique_ptr<RuleCore> _stage;               // replace import in progress: the new set
 };
 
 // Shared LittleFS helpers (all modules that write files use them)

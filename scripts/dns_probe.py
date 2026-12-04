@@ -44,6 +44,8 @@ SPRAY_IP = bytes([6, 6, 6, 6])                   # the address in the forged ans
 
 NAMES = ["example.com", "wikipedia.org", "github.com", "cloudflare.com", "python.org",
          "doubleclick.net", "adnxs.com", "mozilla.org", "debian.org", "iana.org"]
+# blackhole: random subdomains of these zones. Each name is new, so the answer cache cannot absorb them.
+ZONES = ["example.com", "github.com", "python.org", "wikipedia.org", "mozilla.org", "debian.org"]
 BLOCKED = ["doubleclick.net", "ads.doubleclick.net", "adnxs.com", "x.taboola.com"]   # default blocklist
 
 
@@ -123,8 +125,8 @@ def stats(sent, answers):
 class Prober:
     """Sends queries on one UDP socket and collects the answers by ID."""
 
-    def __init__(self, ip, names=NAMES, port=53):
-        self.addr, self.names = (ip, port), names
+    def __init__(self, ip, names=NAMES, port=53, fresh=False):
+        self.addr, self.names, self.fresh = (ip, port), names, fresh
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setblocking(False)
         self.sent, self.answers = {}, {}
@@ -135,7 +137,10 @@ class Prober:
             self.ids = random.sample(range(65536), 65536)
         qid = self.ids.pop()
         self.sent[qid] = time.perf_counter()
-        self.sock.sendto(build_query(qid, random.choice(self.names)), self.addr)
+        name = random.choice(self.names)
+        if self.fresh:                           # a new random label: always a cache miss
+            name = f"p{random.getrandbits(40):010x}.{name}"
+        self.sock.sendto(build_query(qid, name), self.addr)
 
     def poll(self, timeout):
         """Read all answers that arrive within timeout seconds."""
@@ -314,7 +319,7 @@ def cmd_blackhole(a):
     try:
         set_upstream(a.ip, a.auth, BLACKHOLE)
         st0 = status(a.ip, a.auth) or {}
-        p = Prober(a.ip)
+        p = Prober(a.ip, ZONES, fresh=True)
         p.run(a.count, a.rate)
         st1 = status(a.ip, a.auth) or {}
     finally:
