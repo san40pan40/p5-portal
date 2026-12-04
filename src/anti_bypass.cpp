@@ -1,5 +1,6 @@
 #include "anti_bypass.h"
 #include "ring.h"
+#include "devices.h"
 #include <WiFi.h>
 #include <esp_netif.h>
 #include <esp_private/wifi.h>   // esp_wifi_internal_reg_rxcb, esp_wifi_internal_free_rx_buffer
@@ -38,6 +39,34 @@ static bool isDohIp(uint32_t ip) {
   return false;
 }
 
+// Device modes (the Guard switch does not matter here). Key = source MAC of the frame.
+// Mode 1, or no lease known yet: only ARP and IPv4 to the AP or to broadcast pass.
+// Mode 2: DNS to a foreign server, DoT and DoH IPs drop.
+// For modes 1 and 2 the source IP must be the leased IP (or 0.0.0.0 for DHCP): a static IP does not help.
+static bool deviceDrop(const uint8_t *b, uint16_t len) {
+  if (len < 14) return false;
+  uint32_t lease;
+  uint8_t mode = Devices::modeForMac(b + 6, &lease);
+  if (mode == Devices::NORMAL) return false;
+  if (b[12] == 0x08 && b[13] == 0x06) return false;       // ARP
+  if (b[12] != 0x08 || b[13] != 0x00 || len < 14 + 20) return true;   // IPv6 and others
+  const uint8_t *ip = b + 14;
+  uint32_t src, dst;
+  memcpy(&src, ip + 12, 4);
+  memcpy(&dst, ip + 16, 4);
+  if (src && src != lease) return true;                   // foreign source IP
+  if (!lease) mode = Devices::NO_INTERNET;
+  if (mode == Devices::NO_INTERNET) {
+    if (dst == s_apIp || dst == 0xFFFFFFFFu) return false;
+    return !((dst >> 24) == 0xFF && (dst & 0x00FFFFFF) == (s_apIp & 0x00FFFFFF));   // subnet broadcast
+  }
+  const int ihl = (ip[0] & 0x0F) * 4;
+  if (ihl < 20 || 14 + ihl + 4 > len || (ip[6] & 0x1F) || ip[7]) return false;
+  if (ip[9] != 6 && ip[9] != 17) return false;
+  const uint16_t dport = (ip[ihl + 2] << 8) | ip[ihl + 3];
+  return (dport == 53 && dst != s_apIp) || dport == 853 || (dport == 443 && isDohIp(dst));
+}
+
 // Should this frame be dropped? Frame = Ethernet II: [dst MAC 6][src MAC 6][type 2][IPv4...]
 static bool shouldDrop(const uint8_t *b, uint16_t len) {
   if (len < 14 + 20 + 4) return false;
@@ -71,7 +100,8 @@ static bool shouldDrop(const uint8_t *b, uint16_t len) {
 // Our hook: the Wi-Fi driver calls it for EVERY frame from AP clients.
 // It must be very fast — just a few comparisons.
 static esp_err_t rxHook(void *buffer, uint16_t len, void *eb) {
-  if (s_enabled && shouldDrop((const uint8_t *)buffer, len)) {
+  if (deviceDrop((const uint8_t *)buffer, len) ||
+      (s_enabled && shouldDrop((const uint8_t *)buffer, len))) {
     esp_wifi_internal_free_rx_buffer(eb);              // dropped: free the driver buffer
     return ESP_OK;
   }

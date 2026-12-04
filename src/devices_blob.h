@@ -32,7 +32,7 @@ inline size_t parse(const uint8_t *b, size_t len, Rec *out, size_t max) {
   memcpy(out, b + 2, n * sizeof(Rec));
   for (size_t i = 0; i < n; i++) {
     out[i].name[NAME_LEN - 1] = 0;
-    if (out[i].mode > MODE_MAX) out[i].mode = 0;
+    if (out[i].mode > MODE_MAX) out[i].mode = 1;   // unknown mode: the safe one
   }
   return n;
 }

@@ -9,6 +9,7 @@
  *
  * Two rule lists (see rule_list.h):
  *   blocklist  — the user's blocklist (/blocklist.txt)
+ *   allowList  — the only names a device in mode 2 may resolve (/allow_only.txt)
  *   bypassList — DoH/DoT servers for the Guard (/doh.txt), active only while the Guard is on
  * then the preset lists (preset_lists.h), checked after the user's blocklist.
  * An own FreeRTOS task (core 1, priority 3) serves the sockets, so a slow web client cannot stop DNS.
@@ -23,7 +24,7 @@
 #include "ring.h"
 
 // Which list matched (for the log and the buttons on the page)
-enum class RuleSource : uint8_t { None, Blocklist, Bypass, Canary, Preset };
+enum class RuleSource : uint8_t { None, Blocklist, Bypass, Canary, Preset, Device };
 
 struct DnsLogEntry {
   char       domain[64];   // truncated if longer
@@ -46,6 +47,7 @@ public:
 
   RuleList &blocklist()  { return _block; }
   RuleList &bypassList() { return _bypass; }
+  RuleList &allowList()  { return _allow; }     // names for devices in mode 2 (/allow_only.txt)
 
   // ---- Settings ----
   // The bypass list only applies while the Guard is on (AntiBypass::enabled())
@@ -222,7 +224,7 @@ private:
   std::atomic<bool> _listening{false};           // the port 53 socket is bound
   uint8_t   _buf[1500];
   Pending   _pend[MAX_PENDING];
-  RuleList  _block, _bypass;
+  RuleList  _block, _bypass, _allow;
   Ring<DnsLogEntry, 60> _log;
   mutable portMUX_TYPE  _logMux = portMUX_INITIALIZER_UNLOCKED;   // _log: only memcpy inside
   mutable portMUX_TYPE  _statMux = portMUX_INITIALIZER_UNLOCKED;  // statUpMs/statUpN, statCacheHit/statCacheMiss

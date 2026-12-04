@@ -70,6 +70,13 @@ static void handleDevices() {
   flushPage(p);
   p += card("") + "<p class=hint>" + T(DV_HINT_PRIVATE) + "</p><p class=hint>" + T(DV_HINT_SCOPE) + " " + T(DV_HINT_KICK) +
        "</p></section></div>";
+  flushPage(p);
+  p += card((String(T(DV_ALLOWLIST)) + " (" + dns.allowList().size() + ")").c_str(), " id=list") +
+       "<p class=hint>" + T(DV_ALLOWLIST_HINT) + "</p>";
+  ruleTable(p, dns.allowList(), "/devices", "/devices/adel");
+  p += "<form method=POST action='/devices/aadd'><label class=f><span>" + String(T(DNS_DOMAINS)) +
+       "</span><textarea name=domains rows=2 placeholder='example.com&#10;*.example.com'></textarea></label>"
+       "<div class=actions><button>" + T(DNS_ADD_BTN) + "</button></div></form>" + ruleIo("/devices") + "</section>";
   endPage(p);
 }
 
@@ -113,6 +120,10 @@ static void handleRename() {
   redirectMsg("/devices", Devices::rename(mac, n.c_str()) ? T(DV_MSG_SAVED) : T(DV_MSG_BAD));
 }
 
+static void handleAAdd() { ruleAdd(dns.allowList(), "/devices"); }
+static void handleADel() { ruleDel(dns.allowList(), "/devices"); }
+static void handleAExport() { ruleExport(dns.allowList(), "allowlist", "p5-allowlist.txt"); }
+
 void registerDevicesPage() {
   route("/devices",        HTTP_GET,  handleDevices);
   route("/devices/allow",  HTTP_POST, handleAllow);
@@ -120,6 +131,10 @@ void registerDevicesPage() {
   route("/devices/forget", HTTP_POST, handleForget);
   route("/devices/mode",   HTTP_POST, handleMode);
   route("/devices/rename", HTTP_POST, handleRename);
+  route("/devices/aadd",   HTTP_POST, handleAAdd);
+  route("/devices/adel",   HTTP_POST, handleADel);
+  route("/devices/export", HTTP_GET,  handleAExport);
+  routeRuleImport("/devices/import", dns.allowList(), "/devices");
 }
 
 }  // namespace Web

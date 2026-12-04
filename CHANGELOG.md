@@ -9,6 +9,10 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 ### Added
 - Page "Devices": connected clients, and remembered devices with a name and an access mode. A new device is blocked until you allow it. You can also kick a client. The Status page shows only the client count and a link.
+- Device modes are enforced. "No internet" drops all traffic of the device except the panel, ARP and DHCP, and this works with the Guard off. It follows the MAC address, so a static IP does not help.
+- Mode "allowed domains only": the device resolves only the names of an allowlist (editable on the Devices page, with import and export). DoT and DoH servers are always blocked for it.
+- The DNS log and the top clients table show device names. A new device has an "Allow" link to the Devices page.
+- After this update, every device that is connected now has no internet until you allow it on the Devices page.
 
 ### Changed
 - Static IP on the connected network: the form shows the address, mask and gateway from DHCP. Tick "Static IP" and save to keep them.

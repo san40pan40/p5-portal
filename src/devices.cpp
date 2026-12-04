@@ -17,6 +17,15 @@ static uint8_t  s_cliN = 0;
 static uint32_t s_last = 0;
 static std::atomic<uint8_t> s_ipMode[256];   // by the last IP byte; written by loopTask only
 
+// Table for the Wi-Fi RX hook: one entry for each remembered device (MAC, mode, leased IP).
+// loopTask fills the idle copy, then swaps the index. A sequence counter shows a write in progress.
+struct MacMode { uint8_t mac[6]; uint8_t mode; uint32_t ip; };
+static MacMode s_macTab[2][MAX_KNOWN];
+static uint8_t s_macN[2];
+static std::atomic<uint8_t> s_macCur{0};
+static std::atomic<uint32_t> s_macSeq{0};
+static volatile bool s_dirty = false;       // set by Wi-Fi events: refresh at once
+
 static void save() {
   uint8_t buf[DevBlob::MAX_BLOB];
   const size_t n = DevBlob::build(s_known, s_knownN, buf);
@@ -48,14 +57,47 @@ static void refresh() {
         if (!memcmp(old[k].mac, c.mac, 6)) c.sinceMs = old[k].sinceMs;
     }
   }
-  for (auto &m : s_ipMode) m.store(0, std::memory_order_relaxed);
+  // Hook table: remembered devices only. A MAC that is not here reads as mode 1.
+  // Build it apart and write it only when it changed: a write makes the hook read mode 1 for a moment.
+  {
+    MacMode t[MAX_KNOWN];
+    memset(t, 0, sizeof(t));
+    for (uint8_t k = 0; k < s_knownN; k++) {
+      memcpy(t[k].mac, s_known[k].mac, 6);
+      t[k].mode = s_known[k].mode;
+      for (uint8_t i = 0; i < s_cliN; i++)
+        if (!memcmp(s_cli[i].mac, t[k].mac, 6)) t[k].ip = s_cli[i].ip;
+    }
+    const uint8_t cur = s_macCur.load(std::memory_order_relaxed);
+    MacMode c[MAX_KNOWN];
+    memset(c, 0, sizeof(c));
+    for (uint8_t k = 0; k < s_macN[cur]; k++) {   // field copy: padding bytes do not count
+      memcpy(c[k].mac, s_macTab[cur][k].mac, 6);
+      c[k].mode = s_macTab[cur][k].mode;
+      c[k].ip = s_macTab[cur][k].ip;
+    }
+    if (s_macN[cur] != s_knownN || memcmp(t, c, sizeof(t))) {
+      const uint8_t idle = cur ^ 1;
+      s_macSeq.fetch_add(1, std::memory_order_release);
+      memcpy(s_macTab[idle], t, sizeof(t));
+      s_macN[idle] = s_knownN;
+      s_macCur.store(idle, std::memory_order_release);
+      s_macSeq.fetch_add(1, std::memory_order_release);
+    }
+  }
+  // IP table: compute first, then store only the changed slots (no moment with a wrong mode)
+  uint8_t m[256] = {0};
   for (uint8_t i = 0; i < s_cliN; i++) {
     if (!s_cli[i].ip) continue;
     const int k = findKnown(s_cli[i].mac);
     // A client without a record is new: it has no internet until the user allows it
-    s_ipMode[s_cli[i].ip >> 24].store(k >= 0 ? s_known[k].mode : (uint8_t)NO_INTERNET, std::memory_order_relaxed);
+    m[s_cli[i].ip >> 24] = k >= 0 ? s_known[k].mode : (uint8_t)NO_INTERNET;
   }
+  for (int i = 0; i < 256; i++)
+    if (s_ipMode[i].load(std::memory_order_relaxed) != m[i]) s_ipMode[i].store(m[i], std::memory_order_relaxed);
 }
+
+static void onStaEvent(arduino_event_id_t, arduino_event_info_t) { s_dirty = true; }
 
 void begin() {
   uint8_t buf[DevBlob::MAX_BLOB];
@@ -63,10 +105,14 @@ void begin() {
   s_knownN = (uint8_t)DevBlob::parse(buf, len, s_known, MAX_KNOWN);
   if (len && !s_knownN) LOGW("dev", "stored device list is unreadable - ignoring it");
   LOGI("dev", "%u remembered devices", (unsigned)s_knownN);
+  refresh();
+  WiFi.onEvent(onStaEvent, ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED);
+  WiFi.onEvent(onStaEvent, ARDUINO_EVENT_WIFI_AP_STADISCONNECTED);
 }
 
 void loop() {
-  if (millis() - s_last < REFRESH_MS) return;
+  if (!s_dirty && millis() - s_last < REFRESH_MS) return;
+  s_dirty = false;
   s_last = millis();
   refresh();
 }
@@ -80,9 +126,14 @@ int findKnown(const uint8_t *mac) {
   return -1;
 }
 
+// Copy at most 24 bytes. Never cut a UTF-8 character in two.
 static void setName(Known &k, const char *name) {
   memset(k.name, 0, sizeof(k.name));
-  strlcpy(k.name, name, sizeof(k.name));
+  size_t n = strnlen(name, sizeof(k.name) - 1);
+  if (name[n] && ((uint8_t)name[n] & 0xC0) == 0x80) {   // the cut is inside a character
+    while (n > 0 && ((uint8_t)name[n] & 0xC0) == 0x80) n--;   // back to its lead byte
+  }
+  memcpy(k.name, name, n);
 }
 
 bool remember(const uint8_t *mac, const char *name) {
@@ -159,6 +210,29 @@ static int slotForIp(uint32_t ip) {
 const char *nameForIp(uint32_t ip) {
   const int k = slotForIp(ip);
   return k >= 0 && s_known[k].name[0] ? s_known[k].name : nullptr;
+}
+
+bool isNewIp(uint32_t ip) {
+  if (!ip) return false;
+  for (uint8_t i = 0; i < s_cliN; i++)
+    if (s_cli[i].ip == ip) return findKnown(s_cli[i].mac) < 0;
+  return false;
+}
+
+uint8_t modeForMac(const uint8_t *mac, uint32_t *ip) {
+  *ip = 0;
+  const uint32_t q = s_macSeq.load(std::memory_order_acquire);
+  uint8_t mode = NO_INTERNET;
+  uint32_t lease = 0;
+  if (!(q & 1)) {                               // odd: loopTask is writing the table
+    const uint8_t cur = s_macCur.load(std::memory_order_acquire);
+    const uint8_t n = s_macN[cur];
+    for (uint8_t i = 0; i < n; i++)
+      if (!memcmp(s_macTab[cur][i].mac, mac, 6)) { mode = s_macTab[cur][i].mode; lease = s_macTab[cur][i].ip; break; }
+    if (s_macSeq.load(std::memory_order_acquire) != q) { mode = NO_INTERNET; lease = 0; }   // torn read
+  }
+  *ip = lease;
+  return mode;     // not in the table: no record means no internet
 }
 
 uint8_t modeForIp(uint32_t ip) {

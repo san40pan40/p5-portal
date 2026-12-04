@@ -40,7 +40,7 @@ static void test_sanitize() {
   b[0] = 1; b[1] = 1; b[2 + 6] = 7;   // bad mode, name without NUL
   DevBlob::Rec out[1];
   TEST_ASSERT_EQUAL(1, DevBlob::parse(b, sizeof(b), out, 1));
-  TEST_ASSERT_EQUAL(0, out[0].mode);
+  TEST_ASSERT_EQUAL(1, out[0].mode);
   TEST_ASSERT_EQUAL(24, strlen(out[0].name));
 }
 

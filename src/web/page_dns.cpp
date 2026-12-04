@@ -2,10 +2,19 @@
 #include "web.h"
 #include "app_network.h"
 #include "app_config.h"
+#include "devices.h"
 #include "metrics.h"
 #include "preset_lists.h"
 
 namespace Web {
+
+// Client cell: the device name and the IP; a new device gets a link to /devices
+static String whoCell(uint32_t ip) {
+  String s = IPAddress(ip).toString();
+  if (const char *nm = Devices::nameForIp(ip)) return "<b>" + esc(nm) + "</b> <small class=mut>" + s + "</small>";
+  if (Devices::isNewIp(ip)) s += String(" <a href='/devices'>") + T(DV_ALLOW) + "</a>";
+  return s;
+}
 
 // Top-10 card: header row of the table (name, count, %, action), or a hint while there is no data yet
 static void topStart(String &p, const char *title, int n, const char *c1, const char *c2) {
@@ -104,7 +113,7 @@ static void handleDns() {
   topStart(p, T(TOP_CLIENTS), n, T(DNS_COL_WHO), T(TOP_QUERIES));
   for (int i = 0; i < n; i++) {
     p += "<tr><td>";
-    p += IPAddress(tc[i].ip).toString();
+    p += whoCell(tc[i].ip);
     topNums(p, tc[i].n, tot);
     p += "</td></tr>";
   }
@@ -169,7 +178,7 @@ static void handleDns() {
   for (int i = 0; dns.logCopy(i, e); i++) {
     bool blocked = e.src != RuleSource::None;
     p += "<tr data-d='" + esc(e.domain) + "'" + (blocked ? " class=b" : "") + "><td class=mut>" +
-         fmtDur((now - e.ms) / 1000) + "</td><td class=mut>" + e.client.toString() + "</td><td>" + esc(e.domain) +
+         fmtDur((now - e.ms) / 1000) + "</td><td class=mut>" + whoCell((uint32_t)e.client) + "</td><td>" + esc(e.domain) +
          (blocked ? " " + tag(T(DNS_TAG_BLOCKED), "bad") : String());
     if (blocked && strcmp(e.rule, e.domain) != 0) p += String("<br><small class=mut>") + T(DNS_RULE) + esc(e.rule) + "</small>";
     p += "</td><td class=a>";
@@ -179,6 +188,7 @@ static void handleDns() {
       case RuleSource::None:      p += postBtn("/dns/add", T(DNS_BLOCK_BTN), "gh s", "domains", e.domain); break;
       case RuleSource::Blocklist: p += postBtn("/dns/del", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
       case RuleSource::Bypass:    p += postBtn("/bypass/del?back=/dns", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
+      case RuleSource::Device:    p += tag(T(DNS_DEVICE_TAG)); break;   // set on /devices, no button
       case RuleSource::Canary:    p += tag(T(DNS_CANARY_TAG)); break;   // a fixed name, no button
       case RuleSource::Preset:                    // no per-domain allowlist for presets yet
         p += String("<span class=tag title='") + T(BL_NO_ALLOW) + "'>" + PresetLists::ID + "</span>";

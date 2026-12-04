@@ -5,6 +5,7 @@
 #include "i18n.h"             // UI texts: why the filter rejects an upstream
 #include "metrics.h"          // charts history + top tables
 #include "preset_lists.h"     // big downloaded blocklists, checked after the user's list
+#include "devices.h"          // device mode by client IP
 #include "log.h"
 #include <esp_random.h>
 #include <esp_task_wdt.h>
@@ -21,6 +22,11 @@ static const char *const DEFAULT_BLOCKLIST[] = {
 };
 // Default DoH/DoT servers for the Guard. A browser or phone first resolves their address through
 // the system DNS (us); on 0.0.0.0 it falls back to plain DNS.
+// Captive-portal checks: without them a phone decides that the Wi-Fi has no internet
+static const char *const DEFAULT_ALLOW[] = {
+  "connectivitycheck.gstatic.com", "captive.apple.com", "www.msftconnecttest.com", "detectportal.firefox.com",
+};
+
 static const char *const DEFAULT_BYPASS[] = {
   "dns.google", "cloudflare-dns.com", "one.one.one.one", "doh.opendns.com",
   "dns.quad9.net", "dns.adguard.com", "dns.adguard-dns.com", "dns.nextdns.io",
@@ -81,9 +87,10 @@ const std::string &DnsFilter::firefoxCanary() {
 
 DnsFilter::DnsFilter()
   : _block("/blocklist.txt", DEFAULT_BLOCKLIST, std::size(DEFAULT_BLOCKLIST)),
-    _bypass("/doh.txt", DEFAULT_BYPASS, std::size(DEFAULT_BYPASS)) {}
+    _bypass("/doh.txt", DEFAULT_BYPASS, std::size(DEFAULT_BYPASS)),
+    _allow("/allow_only.txt", DEFAULT_ALLOW, std::size(DEFAULT_ALLOW)) {}
 
-bool DnsFilter::loadLists() { return _block.load() & _bypass.load(); }   // `&`, not `&&`: always load both
+bool DnsFilter::loadLists() { return _block.load() & _bypass.load() & _allow.load(); }   // `&`, not `&&`: always load both
 
 // ================================================================ start and upstream
 void DnsFilter::begin(IPAddress apIp, IPAddress apMask) {
@@ -463,6 +470,25 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
     Metrics::dnsQuery((uint32_t)ip, nullptr);
     return sendReply(qEnd, qtype, ip, port, loc == DnsWire::LOCAL_NXDOMAIN ? RC_NXDOMAIN : RC_OK, opt,
                      (int)zone, loc == DnsWire::LOCAL_LOOPBACK ? ADDR_LOOP : ADDR_NONE);
+  }
+  // Device mode (works with the filter off, and for cached names). Mode 1: no name resolves.
+  // Mode 2: only names of the allowlist resolve; the rest of the path then runs as usual.
+  if (const uint8_t dmode = Devices::modeForIp((uint32_t)ip)) {
+    bool deny = true;
+    if (dmode == Devices::ALLOWED_ONLY) {
+      DnsLock::Read lk(LOCK_WAIT_MS);
+      if (!lk) {
+        statLockMiss++;
+        return sendReply(qEnd, qtype, ip, port, RC_SERVFAIL, opt);
+      }
+      deny = !_allow.match(name, n, _key);
+    }
+    if (deny) {
+      addLog(name, dmode == Devices::NO_INTERNET ? "no internet" : "allowed only", RuleSource::Device, ip, 0);
+      Metrics::dnsQuery((uint32_t)ip, name);
+      statBlocked++;
+      return sendReply(qEnd, qtype, ip, port, RC_OK, opt, -1, ADDR_SINK);
+    }
   }
   // Cache key flags: EDNS present, DO, CD. Only class IN and well-formed queries use the cache.
   // Computed only now: a local-zone reply (above) never reaches the cache, so cf there is unused.

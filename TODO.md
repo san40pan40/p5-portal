@@ -36,10 +36,10 @@ Steps (in order). Each of 8.3 and 8.4 needs 8.1, but not the other:
 - [x] 8.2 Page `/devices` + menu entry: "Connected (n)" table (name or MAC, IP, signal, time, one ghost action: Remember or Kick).
   Add a "Remembered (n)" table (name, mode select with its own Save, rename in a closed `<details>`, Forget). Empty states per UI rule 10.
   Status page: replace its client table with "n of 8 connected" + a link.
-- [ ] 8.3 Enforcement in `anti_bypass.*`: a device check ahead of the Guard gate, keyed by MAC, for modes 1 and 2.
+- [x] 8.3 Enforcement in `anti_bypass.*`: a device check ahead of the Guard gate, keyed by MAC, for modes 1 and 2.
   Test: a phone in mode 1 cannot ping 1.1.1.1 or open a site. The panel still opens. Mode 0 works again without a reconnect.
-- [ ] 8.4 Allowlist for mode 2: new `RuleList` in `dns_filter.*` with the captive-portal defaults above, rule table on `/devices` (reuse `ruleAdd`/`ruleDel`/`ruleExport`/`routeRuleImport`). New `RuleSource::Device` (page_dns.cpp log label + block button). Test: a mode-2 phone opens an allowed site, gets 0.0.0.0 for others, and this still applies with the DNS filter off.
-- [ ] 8.5 Device names in the DNS log and the top 10 tables (`Devices::nameForIp`). "Remember" link on an unknown AP-subnet IP in the DNS log.
+- [x] 8.4 Allowlist for mode 2: new `RuleList` in `dns_filter.*` with the captive-portal defaults above, rule table on `/devices` (reuse `ruleAdd`/`ruleDel`/`ruleExport`/`routeRuleImport`). New `RuleSource::Device` (page_dns.cpp log label + block button). Test: a mode-2 phone opens an allowed site, gets 0.0.0.0 for others, and this still applies with the DNS filter off.
+- [x] 8.5 Device names in the DNS log and the top 10 tables (`Devices::nameForIp`). "Remember" link on an unknown AP-subnet IP in the DNS log.
 - Cost estimate: about 13 KB flash (the 2026-11-29 estimate of 18 KB was high), 1.5 KB RAM plus the allowlist. Run `dev.py size` after each step. Flash is at 90.9% now: **stop and ask the user if a step would push it past 92 %.**
 
 ### Batch 9. DNS page extras
