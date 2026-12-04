@@ -248,13 +248,18 @@ void begin() {
 
 void loop() {
   static uint32_t last;
-  if (millis() - last < 3600000UL) return;
+  static bool first = true;
+  // First line 60 s after boot, then every 6 hours
+  if (millis() - last < (first ? 60000UL : 21600000UL)) return;
+  first = false;
   last = millis();
   TaskHandle_t dnsTask = xTaskGetHandle("dns");
-  LOGI("sys", "heap %u B (min %u B, largest %u B), PSRAM %u B, stack left: loop %u B, dns %u B",
+  TaskHandle_t chk = xTaskGetHandle("netcheck"), fet = xTaskGetHandle("fetch");   // fetch runs only during a job
+  LOGI("sys", "heap %u B (min %u B, largest %u B), PSRAM %u B, stack left: loop %u B, dns %u B, netcheck %u B, fetch %u B",
        (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap(),
        (unsigned)ESP.getFreePsram(), (unsigned)uxTaskGetStackHighWaterMark(NULL),
-       dnsTask ? (unsigned)uxTaskGetStackHighWaterMark(dnsTask) : 0u);
+       dnsTask ? (unsigned)uxTaskGetStackHighWaterMark(dnsTask) : 0u,
+       chk ? (unsigned)uxTaskGetStackHighWaterMark(chk) : 0u, fet ? (unsigned)uxTaskGetStackHighWaterMark(fet) : 0u);
 }
 
 // Crash hook. The Arduino core already wraps esp_panic_handler: it collects the PC and the backtrace,

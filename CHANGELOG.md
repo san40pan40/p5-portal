@@ -8,6 +8,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 ## [Unreleased]
 
 ### Added
+- Status page: chip temperature in the system card. It updates every 10 s.
 - DNS page: pause the filter for 10 minutes or 1 hour, with a Resume button. A restart ends the pause. Device modes and the Guard stay on.
 - DNS log: an "Allow" button for names that a preset list blocks. The allowed names have their own list with import and export. Your own blocklist still wins.
 - SafeSearch switch on the DNS page for Google, YouTube and Bing.

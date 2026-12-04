@@ -19,6 +19,7 @@ const int DOMAIN_LEN = 40;                       // stored domain length incl. t
 struct TopDomain { char d[DOMAIN_LEN]; uint32_t n; };
 struct TopIp     { uint32_t ip; uint32_t n; };
 
+int chipTemp();                                  // chip temperature in deg C, from the last sample
 void loop();                                     // call from loop(): takes a sample every 10 s
 // Called by the DNS filter for every query; blocked = the domain if a rule matched
 void dnsQuery(uint32_t clientIp, const char *blocked);

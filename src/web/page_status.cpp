@@ -43,6 +43,7 @@ static String rssiLabel(bool sta, int rssi) {
   return sta ? join(T(ST_ROUTER_SIGNAL), " · ", rssiText(rssi)) : String(T(ST_ROUTER_SIGNAL));
 }
 static String freeRam() { return kb(ESP.getFreeHeap(), ESP.getHeapSize()); }
+static String chipTemp() { return join(Metrics::chipTemp(), " °C"); }
 static String clients() { return join(WiFi.softAPgetStationNum(), "/", Config::AP_MAX_CLIENTS); }
 
 // Uplink state text for a router that is not connected. cls gets the tag colour.
@@ -152,7 +153,7 @@ static void handleRoot() {
   p += row(T(ST_LARGEST_BLOCK), join(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024, T(ST_KB)));
   p += row(T(ST_MIN_FREE_RAM), join(ESP.getMinFreeHeap() / 1024, T(ST_KB)));
   p += row(T(ST_FREE_PSRAM), kb(ESP.getFreePsram(), ESP.getPsramSize()));
-  p += row(T(ST_CHIP_TEMP), join(String(temperatureRead(), 1), " °C"));
+  p += row(T(ST_CHIP_TEMP), liveSpan("tc", chipTemp()));
   p += row(T(ST_FLASH), fsUsage());
   p += row(T(ST_AP_MAC), WiFi.softAPmacAddress());
   p += row(T(ST_FIRMWARE), FW_VERSION " (" __DATE__ ")");
@@ -182,14 +183,14 @@ static void handleApiStatus() {
   char j[800];
   snprintf(j, sizeof(j),
            "{\"hd\":[\"\",\"%s\"],\"ht\":\"%s\",\"cl\":\"%s\",\"in\":[\"%s\",\"%s\"],\"inl\":\"%s\",\"rs\":[\"%s\",\"%s\"],"
-           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"fallback\":%u,\"pdown\":%u,\"cache\":%u,\"chit\":%u,\"cmiss\":%u,\"stale\":%u,\"dstk\":%u,\"ram\":\"%s\",\"us\":[\"%s\",\"%s\"]}",
+           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"fallback\":%u,\"pdown\":%u,\"cache\":%u,\"chit\":%u,\"cmiss\":%u,\"stale\":%u,\"dstk\":%u,\"ram\":\"%s\",\"tc\":\"%s\",\"us\":[\"%s\",\"%s\"]}",
            hc, ht, clients().c_str(), inetVal(inet, n.ms).c_str(), inetCls(inet),
            inetLabel(inet), rssiVal(sta, rssi).c_str(), rssiCls(sta, rssi), rssiLabel(sta, rssi).c_str(),
            fmtDur(Net::uptimeSec()).c_str(), (unsigned)dns.statTotal, (unsigned)dns.statBlocked, blockedLabel().c_str(),
            (unsigned)dns.statForwarded, (unsigned)dns.statFailed, (unsigned)dns.statLimited,
            (unsigned)dns.statSpoof, (unsigned)dns.statFallback, (unsigned)dns.primaryDown(),
            (unsigned)dns.cacheEntries(), (unsigned)dns.statCacheHit, (unsigned)dns.statCacheMiss,
-           (unsigned)dns.statStale, (unsigned)dns.stackFree(), freeRam().c_str(), us.c_str(), uc);
+           (unsigned)dns.statStale, (unsigned)dns.stackFree(), freeRam().c_str(), chipTemp().c_str(), us.c_str(), uc);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", j);
 }

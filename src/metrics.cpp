@@ -65,6 +65,9 @@ void dnsQuery(uint32_t clientIp, const char *blocked) {
 int topBlocked(TopDomain out[10]) { return topSort(topDom, out); }
 int topClients(TopIp out[10]) { return topSort(topIp, out); }
 
+static int s_temp = 0;
+int chipTemp() { return s_temp; }
+
 static uint16_t clamp16(uint32_t v) { return v > 65534 ? 65534 : v; }
 
 // CPU load from FreeRTOS run-time stats (CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS, esp_timer µs):
@@ -76,6 +79,7 @@ void loop() {
   uint32_t now = millis();
   if (started && now - at < INTERVAL_S * 1000) return;
   at = now;
+  s_temp = (int)(temperatureRead() + 0.5f);       // internal sensor, read every 10 s
   int64_t t = esp_timer_get_time();
   uint32_t i0 = ulTaskGetIdleRunTimeCounterForCore(0), i1 = ulTaskGetIdleRunTimeCounterForCore(1);
   // Sum and count together: read separately, a reader here could catch the sum updated but not
