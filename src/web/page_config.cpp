@@ -39,19 +39,21 @@ static String passChange(const char *state, I18n::Str label, const char *name, c
 static const char IP_ATTR[] = " inputmode=decimal pattern='((25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1?\\d?\\d)'";
 static const char WIFI_LEN[] = " minlength=8 maxlength=63";
 
-// Static IP block of a network form: the stored values, else (live = the active network) what the router gave us
+// Static IP block of a network form. Static on: the stored values. Static off on the active network:
+// what DHCP gave us, so the user only ticks the box and saves. Else the stored values (can be empty).
 static void staticFields(String &b, const Config::KnownNet &n, bool live) {
-  auto val = [](IPAddress a, IPAddress fallback) {
-    return (uint32_t)a ? a.toString() : (uint32_t)fallback ? fallback.toString() : String();
+  const bool dhcp = live && !n.st.on;
+  auto val = [dhcp](IPAddress a, IPAddress cur) {
+    if (dhcp && (uint32_t)cur) a = cur;
+    return (uint32_t)a ? a.toString() : String();
   };
-  IPAddress none;
   b += String("<details") + (n.st.on ? " open" : "") + "><summary>" + T(CF_STATIC_ADV) + "</summary>" +
        checkbox("st_on", n.st.on, T(CF_STATIC_ON)) +
        field(I18n::CF_BOARD_IP, String("<input name=st_ip") + IP_ATTR + " placeholder='192.168.1.53' value='" +
-                                    val(n.st.ip, live ? WiFi.localIP() : none) + "'>") +
-       field(I18n::CF_MASK, String("<input name=st_mask") + IP_ATTR + " value='" + val(n.st.mask, IPAddress(255, 255, 255, 0)) + "'>") +
+                                    val(n.st.ip, WiFi.localIP()) + "'>") +
+       field(I18n::CF_MASK, String("<input name=st_mask") + IP_ATTR + " value='" + val((uint32_t)n.st.mask ? n.st.mask : IPAddress(255, 255, 255, 0), WiFi.subnetMask()) + "'>") +
        field(I18n::CF_GW, String("<input name=st_gw") + IP_ATTR + " placeholder='192.168.1.1' value='" +
-                              val(n.st.gw, live ? WiFi.gatewayIP() : none) + "'>") +
+                              val(n.st.gw, WiFi.gatewayIP()) + "'>") +
        "<p class=hint>" + T(CF_STATIC_HINT1) + "<code>" + WiFi.macAddress() + "</code>" + T(CF_STATIC_HINT2) + "</p>" +
        "<p class=hint>" + T(CF_SECONDARY_HINT) + "</p></details>";
 }
