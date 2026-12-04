@@ -4,14 +4,14 @@ Do the items in **Next** in their order. Each item lists its files, its flash co
 Flash budget: the app partition is 1.5 MB. The firmware now uses 90.9 % (v0.4.0). Stop and ask the user before the use goes above 92 %.
 
 ## Done
-v0.4.0 is released (batches 1–7, simplify passes A–C). See CHANGELOG.md and the git log for details.
+Released: v0.4.0 (batches 1–7, simplify passes A–C). See CHANGELOG.md and the git log for details.
 
 ## Next
 Work in batches. One batch = one coder run (or a few, in order), one review, one commit.
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 
-Status on 2026-12-04: development continues on the Mac. Start with **Batch 8**. Its design is ready; no step started yet.
+Status on 2026-12-04: development continues on the Mac. Start with **Batch 8**. Its design is ready. No step started yet.
 
 ### Batch 8. Devices and per-device access
 Files: new `devices.*`, new `web/page_devices.cpp`, `anti_bypass.*`, `dns_filter.*`, `app_config.*`, `web/page_dns.cpp`, `web/page_status.cpp`, `web/page_guard.cpp`.
