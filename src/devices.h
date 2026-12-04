@@ -1,0 +1,49 @@
+#pragma once
+/*
+ * Devices — clients of the access point and the devices the user remembered.
+ * A remembered device has a name and an access mode.
+ * A client without a record is new: it reads as mode 1 (no internet) until the user allows it.
+ * Modes 1 and 2 are stored here. The Guard hook and the DNS filter enforce them.
+ *
+ * All changes run in loopTask. modeForIp() is safe to call from other tasks.
+ */
+#include <Arduino.h>
+#include "devices_blob.h"
+
+namespace Devices {
+
+enum Mode : uint8_t { NORMAL = 0, NO_INTERNET = 1, ALLOWED_ONLY = 2 };
+
+using Known = DevBlob::Rec;
+constexpr uint8_t MAX_KNOWN = DevBlob::MAX;
+
+struct Client {
+  uint8_t  mac[6];
+  uint32_t ip;        // lwIP byte order (first octet in the low byte), 0 = no lease yet
+  int8_t   rssi;
+  uint32_t sinceMs;   // millis() when the client was first seen
+};
+
+void begin();         // load the remembered devices from NVS
+void loop();          // every 5 s: join the station list with the DHCP leases
+
+// ---- Remembered devices ----
+uint8_t knownCount();
+const Known &known(uint8_t i);
+int  findKnown(const uint8_t *mac);                       // index or -1
+bool remember(const uint8_t *mac, const char *name);      // false: the table is full or MAC known
+bool rename(const uint8_t *mac, const char *name);
+bool forget(const uint8_t *mac);
+bool setMode(const uint8_t *mac, uint8_t mode);
+bool parseMac(const char *s, uint8_t *mac);              // "AA:BB:CC:DD:EE:FF"
+
+// ---- Connected clients ----
+uint8_t       clientCount();
+const Client &client(uint8_t i);
+bool          kick(const uint8_t *mac);                   // deauth only: the client can rejoin at once
+
+// ---- By IP (last byte of the AP subnet) ----
+const char *nameForIp(uint32_t ip);                       // name of a remembered device, or nullptr
+uint8_t     modeForIp(uint32_t ip);                       // lock-free, 0 for unknown IPs
+
+}  // namespace Devices

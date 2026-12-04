@@ -2,8 +2,6 @@
 #include "web.h"
 #include <WiFi.h>
 #include <LittleFS.h>
-#include <esp_wifi.h>
-#include <esp_netif.h>
 #include <esp_heap_caps.h>
 #include "app_config.h"
 #include "app_network.h"
@@ -119,27 +117,9 @@ static void handleRoot() {
   p += "</table>";
   flushPage(p);
 
-  wifi_sta_list_t sl;
-  if (esp_wifi_ap_get_sta_list(&sl) == ESP_OK && sl.num > 0) {
-    // MAC and signal come from the Wi-Fi driver, IP from the DHCP server; join them by MAC
-    esp_netif_pair_mac_ip_t pairs[ESP_WIFI_MAX_CONN_NUM];
-    for (int i = 0; i < sl.num; i++) {
-      memcpy(pairs[i].mac, sl.sta[i].mac, 6);
-      pairs[i].ip.addr = 0;
-    }
-    esp_netif_dhcps_get_clients_by_mac(WiFi.AP.netif(), sl.num, pairs);
-    p += String("<h3 class=sub>") + T(ST_CLIENTS) + "</h3><div class=tw><table><tr><th>IP</th><th>MAC</th><th>" +
-         T(ST_SIGNAL_COL) + "</th></tr>";
-    for (int i = 0; i < sl.num; i++) {
-      int r = sl.sta[i].rssi;
-      p += "<tr><td>" + (pairs[i].ip.addr ? IPAddress(pairs[i].ip.addr).toString() : String("—")) +
-           "</td><td class=mut>" + macStr(sl.sta[i].mac) + "</td><td class=" + rssiClass(r) + ">" +
-           String(r) + " dBm</td></tr>";
-    }
-    p += "</table></div>";
-  } else {
-    p += String("<p class=hint>") + T(ST_NO_CLIENTS) + "</p>";
-  }
+  char cn[40];
+  snprintf(cn, sizeof(cn), T(ST_CONN_FMT), (unsigned)WiFi.softAPgetStationNum(), (unsigned)Config::AP_MAX_CLIENTS);
+  p += String("<p class=hint>") + cn + "<a href=/devices>" + T(ST_DEV_LINK) + "</a>. " + T(DV_HINT_NEW) + "</p>";
   p += "</section>";
   flushPage(p);
 

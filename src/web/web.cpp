@@ -230,7 +230,7 @@ void beginPage(const char *title, const char *active, int code, const char *extr
   h += "</div><nav>";
 
   static const struct { const char *path; I18n::Str label; } MENU[] = {
-    {"/", I18n::MENU_STATUS}, {"/dns", I18n::MENU_FILTER}, {"/bypass", I18n::MENU_GUARD}, {"/config", I18n::MENU_SETTINGS},
+    {"/", I18n::MENU_STATUS}, {"/dns", I18n::MENU_FILTER}, {"/devices", I18n::MENU_DEVICES}, {"/bypass", I18n::MENU_GUARD}, {"/config", I18n::MENU_SETTINGS},
     {"/log", I18n::MENU_LOG},
   };
   for (auto &m : MENU) {
@@ -583,6 +583,7 @@ void begin() {
   registerDnsPage();
   registerGuardPage();
   registerConfigPage();
+  registerDevicesPage();
   registerLogPage();
   server.on("/style.css", HTTP_GET, handleCss);   // styles and script: no password needed, nothing secret
   server.on("/app.js",    HTTP_GET, handleJs);

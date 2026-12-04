@@ -30,10 +30,10 @@ Design (architect plan, checked against the current code on 2026-12-02):
 - Decision deferred to Ideas: an IP allowlist learned from DNS answers (blocks apps with a hard-coded IP) for mode 2 — not in this batch.
 
 Steps (in order). Each of 8.3 and 8.4 needs 8.1, but not the other:
-- [ ] 8.1 `devices.h/.cpp`: device table, NVS load/save, `remember` / `rename` / `forget` / `setMode`, connect time.
+- [x] 8.1 `devices.h/.cpp`: device table, NVS load/save, `remember` / `rename` / `forget` / `setMode`, connect time.
   Add `kick` (`esp_wifi_ap_get_sta_aid` + `esp_wifi_deauth_sta`), `nameForIp`, `modeForIp`, rebuild of `s_ipMode`.
   Call `begin()`/`loop()` from `main.cpp`. Native test for the NVS blob parser.
-- [ ] 8.2 Page `/devices` + menu entry: "Connected (n)" table (name or MAC, IP, signal, time, one ghost action: Remember or Kick).
+- [x] 8.2 Page `/devices` + menu entry: "Connected (n)" table (name or MAC, IP, signal, time, one ghost action: Remember or Kick).
   Add a "Remembered (n)" table (name, mode select with its own Save, rename in a closed `<details>`, Forget). Empty states per UI rule 10.
   Status page: replace its client table with "n of 8 connected" + a link.
 - [ ] 8.3 Enforcement in `anti_bypass.*`: a device check ahead of the Guard gate, keyed by MAC, for modes 1 and 2.

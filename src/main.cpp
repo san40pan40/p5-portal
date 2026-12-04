@@ -24,6 +24,7 @@
 #include "app_network.h"
 #include "app_board.h"
 #include "anti_bypass.h"
+#include "devices.h"
 #include "metrics.h"
 #include "net_fetch.h"
 #include "preset_lists.h"
@@ -116,6 +117,7 @@ void setup() {
   dns.begin(Config::AP_IP, Config::AP_MASK);
   AntiBypass::begin(Config::AP_IP);         // frame hook for AP clients
   Config::loadDns();
+  Devices::begin();                         // remembered devices
   LOGI("dns", "filter %s, rules: %u, DoH servers: %u, upstream %s",
                 dns.enabled() ? "on" : "off", (unsigned)dns.blocklist().size(),
                 (unsigned)dns.bypassList().size(), dns.upstream().toString().c_str());
@@ -129,6 +131,7 @@ void loop() {
   Net::loop();
   Board::loop();
   AntiBypass::loop();
+  Devices::loop();                          // client list + IP to device, every 5 s
   Metrics::loop();                          // chart samples every 10 s
   Log::loop();                              // hourly heap and stack marks
   PresetLists::loop();                      // list downloads + swap (never during a DNS lookup)

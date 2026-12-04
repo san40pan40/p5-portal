@@ -7,6 +7,9 @@ The release workflow copies the section of a version into the notes of its GitHu
 
 ## [Unreleased]
 
+### Added
+- Page "Devices": connected clients, and remembered devices with a name and an access mode. A new device is blocked until you allow it. You can also kick a client. The Status page shows only the client count and a link.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added

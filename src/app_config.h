@@ -54,6 +54,8 @@ void save();          // write everything (including DNS state) to NVS
 void resetPasswords();// AP name/password to defaults, panel login off and admin / admin
 bool presetListOn();   // the preset list "p5" is on (NVS "bl")
 void setPresetListOn(bool on);
+size_t loadDevices(uint8_t *buf, size_t max);       // NVS "devs" blob; returns its length, 0 = none
+void saveDevices(const uint8_t *buf, size_t len);
 void saveTxPower();    // write only settings.txPower (applies without a restart)
 
 // ---- Validation (shared by NVS loading and the web form) ----

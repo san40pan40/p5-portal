@@ -39,6 +39,7 @@ static const char *K_GUARD_ON   = "guard_on";
 static const char *K_GUARD_DOH  = "guard_doh_ip";
 static const char *K_NETS       = "nets";    // uplink list; the sta_* / st_* keys are its legacy form
 static const char *K_TXP        = "txp";     // TxPower
+static const char *K_DEVS     = "devs";    // remembered devices (devices_blob.h)
 static const char *K_BL         = "bl";      // preset lists: comma-separated ids (only "p5" exists now)
 
 static Preferences prefs;
@@ -154,6 +155,20 @@ static void saveNets(const Settings &s) {
     memcpy(buf + 1 + i * sizeof(NetRec), &r, sizeof(r));
   }
   prefs.putBytes(K_NETS, buf, 1 + n * sizeof(NetRec));
+}
+
+size_t loadDevices(uint8_t *buf, size_t max) {
+  prefs.begin(NS, true);
+  size_t len = prefs.isKey(K_DEVS) ? prefs.getBytesLength(K_DEVS) : 0;
+  len = len && len <= max ? prefs.getBytes(K_DEVS, buf, len) : 0;
+  prefs.end();
+  return len;
+}
+
+void saveDevices(const uint8_t *buf, size_t len) {
+  prefs.begin(NS, false);
+  prefs.putBytes(K_DEVS, buf, len);
+  prefs.end();
 }
 
 // ---------------------------------------------------------------- load / save
