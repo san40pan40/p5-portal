@@ -34,6 +34,8 @@ class DevHelpersTest(unittest.TestCase):
         self.assertEqual(dev.flash_delta(1024 * 13, 1024 * 10), "+3.0 KB")
         self.assertEqual(dev.flash_delta(1024 * 10, 1024 * 13), "-3.0 KB")
         self.assertEqual(dev.flash_delta(1000, None), "first build")
+        self.assertEqual(dev.flash_delta(1040, 1000), "+40 B")
+        self.assertEqual(dev.flash_delta(1000, 1030), "-30 B")
 
     def test_todo_next(self):
         sec = dev.todo_next(TODO)
@@ -41,6 +43,8 @@ class DevHelpersTest(unittest.TestCase):
         self.assertIn("- [ ] 8.1 step one", sec)
         self.assertNotIn("Batch 9", sec)
         self.assertEqual(dev.todo_next("# TODO\n### A\n- [x] done\n"), "")
+        # An open item directly under "## Next" counts too
+        self.assertIn("- [ ] fix X", dev.todo_next("## Done\n- [x] a\n## Next\n- [ ] fix X\n### B\n- [ ] b\n"))
 
 
 if __name__ == "__main__":

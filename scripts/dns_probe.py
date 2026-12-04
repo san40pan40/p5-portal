@@ -289,6 +289,7 @@ def cmd_spray(a):
 def cmd_slowexport(a):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)   # a small window: the board must wait for us
+    s.settimeout(5)                                            # do not wait for the OS TCP timeout
     s.connect((a.ip, 80))
     s.sendall(f"GET {a.path} HTTP/1.1\r\nHost: {a.ip}\r\nConnection: close\r\n\r\n".encode())
     s.setblocking(False)

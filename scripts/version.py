@@ -21,7 +21,7 @@ OUT = os.path.join(ROOT, "src", "version_gen.h")
 
 def git_version():
     try:
-        out = subprocess.run(["git", "describe", "--tags", "--always", "--dirty"], cwd=ROOT,
+        out = subprocess.run(["git", "describe", "--tags", "--match", "v[0-9]*", "--always", "--dirty"], cwd=ROOT,
                              capture_output=True, text=True, timeout=10)
         v = out.stdout.strip()
         if out.returncode == 0 and v and all(c.isalnum() or c in ".-_+" for c in v):

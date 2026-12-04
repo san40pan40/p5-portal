@@ -33,6 +33,8 @@ class ReleaseNotesTest(unittest.TestCase):
     def test_missing(self):
         self.assertIsNone(rn.section(CHANGELOG, "9.9.9"))
         self.assertIsNone(rn.notes(CHANGELOG, "9.9.9"))
+        # A section without items is not "missing": notes() gives "", not None
+        self.assertEqual(rn.notes("## [1.0.0] - 2026-01-01\n\n## [0.9.0]\n- x\n", "1.0.0"), "")
 
     def test_install_appended(self):
         text = rn.notes(CHANGELOG, "0.2.0")

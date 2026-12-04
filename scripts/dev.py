@@ -65,7 +65,7 @@ def find_pio():
 
 def run_pio(args, keep, lines_out=None):
     """Runs pio and prints the lines that match the regex keep. Returns the exit code.
-    If lines_out is a list, the function also puts the printed lines into it."""
+    If lines_out is a list, the function puts all matching lines into it (also those after the first 40)."""
     r = subprocess.run([find_pio(), *args], cwd=ROOT, env=PIO_ENV, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
     lines = [s.strip() for s in r.stdout.splitlines() if re.search(keep, s, re.I)]
@@ -89,18 +89,20 @@ def flash_delta(used, last):
     """Returns the change against the last build as text, for example "+3.2 KB"."""
     if used is None or last is None:
         return "first build"
-    d = (used - last) / 1024
-    return f"{d:+.1f} KB"
+    d = used - last
+    if abs(d) < 1024:
+        return f"{d:+d} B"
+    return f"{d / 1024:+.1f} KB"
 
 
 def todo_next(text):
-    """Returns the first "###" section of TODO.md that has an open item "- [ ]", or ""."""
+    """Returns the first "##" or "###" section of TODO.md that has an open item "- [ ]", or ""."""
     sec = []
     for line in text.splitlines():
         if line.startswith("## ") or line.startswith("### "):
             if any(s.lstrip().startswith("- [ ]") for s in sec):
                 break
-            sec = [line] if line.startswith("### ") else []
+            sec = [line]
         elif sec:
             sec.append(line)
     if not any(s.lstrip().startswith("- [ ]") for s in sec):

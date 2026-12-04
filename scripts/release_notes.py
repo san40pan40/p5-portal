@@ -30,9 +30,12 @@ def section(text, version):
 
 
 def notes(text, version):
-    """Return the release notes (section + INSTALL) for version, or None if the section is missing."""
+    """Return the release notes (section + INSTALL) for version, None if the section is missing,
+    or "" if the section has no text."""
     body = section(text, version)
-    return body + "\n\n" + INSTALL if body else None
+    if body is None:
+        return None
+    return body + "\n\n" + INSTALL if body else ""
 
 
 def main():
@@ -41,7 +44,9 @@ def main():
     version = sys.argv[1].lstrip("v")
     with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
         body = notes(f.read(), version)
-    if not body:
+    if body == "":
+        sys.exit("CHANGELOG.md section '## [%s]' is empty. Add its items before you push the tag." % version)
+    if body is None:
         sys.exit("CHANGELOG.md has no section '## [%s]'. Add it before you push the tag." % version)
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # Windows consoles default to a legacy code page
     sys.stdout.write(body)

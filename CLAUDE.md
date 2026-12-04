@@ -6,7 +6,7 @@ Public repo: github.com/san40pan40/p5-portal (MIT). Plan / roadmap: `TODO.md` �
 ## Rules
 - Reply to the user in **Ukrainian**; code, comments, docs, commits in **English**.
 - UI is **English only** (Ukrainian was dropped to save flash; no downloadable languages). Never hard-code text in pages — add it to `src/i18n_strings.h` and use `T(ID)`.
-- Never commit or read `dump/`, `tools/`, `.pio/` (third-party firmware dumps, backups, build output). Exception: `dev.py size` (and an agent that writes or runs it) may read `.pio/build/*/firmware.elf` through the toolchain `nm`.
+- Never commit or read `dump/`, `tools/`, `.pio/` (third-party firmware dumps, backups, build output). Exception: `dev.py size` (and an agent that writes or runs it) may read `.pio/build/*/firmware.elf` through the toolchain `nm`; `dev.py build` keeps its last flash size in `.pio/flash_last.txt`.
 - Commit identity is repo-local (already set). **Claude pushes** after each commit (`GIT_TERMINAL_PROMPT=0 git push`). Tags / GitHub releases / running workflows publish things — ask first.
 - Local scripts: **Python, stdlib only**, PEP 723 header, must work on Windows and macOS. Run them with `python3 scripts/<x>.py` (this Mac has no uv). No new PowerShell/bash scripts.
 - GitHub CLI: `gh`, logged in as the repo owner.
