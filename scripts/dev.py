@@ -5,8 +5,10 @@
 # ///
 # Builds the firmware, sends it to the board over Wi-Fi (OTA) and does a smoke test.
 # The script prints only the important lines, so the logs stay short.
-#   uv run scripts/dev.py [all|build|ota|check|usb|size|log] [--ip 192.168.50.62] [--pass <panel password>] [--user admin]
+#   uv run scripts/dev.py [all|build|ota|check|usb|size|log|test|next] [--ip 192.168.50.62] [--pass <panel password>] [--user admin]
 # "all" is the default. It does build, then ota, then check.
+# "test" runs the Python tests and the native C++ tests and prints only the summary and the failures.
+# "next" prints only the first TODO.md section that has an open item.
 # "log" prints the event log of the board: -f follows the new lines, --decode decodes crash addresses.
 # The panel password comes from --pass or from the environment variable P5_PASS.
 # Exit code 1: a step failed.
@@ -28,6 +30,8 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, ".pio", "build", "esp32-s3-zero", "firmware.bin")
 ELF = os.path.join(ROOT, ".pio", "build", "esp32-s3-zero", "firmware.elf")
+FLASH_LAST = os.path.join(ROOT, ".pio", "flash_last.txt")
+TODO = os.path.join(ROOT, "TODO.md")
 PAGES = ("/", "/dns", "/bypass", "/config", "/log", "/style.css", "/app.js")
 
 # esptool prints Unicode progress bars. In a cp1251 console, the output thread of PIO stops
@@ -59,14 +63,49 @@ def find_pio():
     return p
 
 
-def run_pio(args, keep):
-    """Runs pio and prints the lines that match the regex keep. Returns the exit code."""
+def run_pio(args, keep, lines_out=None):
+    """Runs pio and prints the lines that match the regex keep. Returns the exit code.
+    If lines_out is a list, the function also puts the printed lines into it."""
     r = subprocess.run([find_pio(), *args], cwd=ROOT, env=PIO_ENV, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
     lines = [s.strip() for s in r.stdout.splitlines() if re.search(keep, s, re.I)]
     for s in lines[:40]:
         out(s)
+    if lines_out is not None:
+        lines_out.extend(lines)
     return r.returncode
+
+
+def flash_used(lines):
+    """Returns the used flash bytes from the pio "Flash:" line, or None."""
+    for s in lines:
+        m = re.search(r"Flash:.*used (\d+) bytes", s)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def flash_delta(used, last):
+    """Returns the change against the last build as text, for example "+3.2 KB"."""
+    if used is None or last is None:
+        return "first build"
+    d = (used - last) / 1024
+    return f"{d:+.1f} KB"
+
+
+def todo_next(text):
+    """Returns the first "###" section of TODO.md that has an open item "- [ ]", or ""."""
+    sec = []
+    for line in text.splitlines():
+        if line.startswith("## ") or line.startswith("### "):
+            if any(s.lstrip().startswith("- [ ]") for s in sec):
+                break
+            sec = [line] if line.startswith("### ") else []
+        elif sec:
+            sec.append(line)
+    if not any(s.lstrip().startswith("- [ ]") for s in sec):
+        return ""
+    return "\n".join(sec).rstrip()
 
 
 def basic_auth(user, password):
@@ -161,8 +200,41 @@ def parse_a(r):
 
 # ---------------------------------------------------------------- commands
 def cmd_build():
-    if run_pio(["run", "-d", ROOT], r"error|warning: unused|RAM:|Flash:|SUCCESS|FAILED"):
+    lines = []
+    if run_pio(["run", "-d", ROOT], r"error|warning: unused|RAM:|Flash:|SUCCESS|FAILED", lines):
         fail("BUILD FAILED")
+    used = flash_used(lines)
+    if used is None:
+        return
+    last = None
+    try:
+        with open(FLASH_LAST) as f:
+            last = int(f.read().strip())
+    except (OSError, ValueError):
+        pass
+    out(f"FLASH DELTA {flash_delta(used, last)} (now {used / 1024:.1f} KB)")
+    with open(FLASH_LAST, "w") as f:
+        f.write(str(used))
+
+
+def cmd_test():
+    bad = 0
+    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=ROOT,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+    keep = [s for s in r.stdout.splitlines() if re.match(r"(FAIL|ERROR):|Ran \d+|OK|FAILED|\w*Error\b", s)]
+    for s in keep[:30]:
+        out("py: " + s)
+    bad |= r.returncode
+    bad |= run_pio(["test", "-e", "native", "-d", ROOT], r"FAIL|error:|test cases|Error|Undefined symbols|^\s+\"|ld: ")
+    out("TESTS FAILED" if bad else "TESTS OK")
+    if bad:
+        sys.exit(1)
+
+
+def cmd_next():
+    with open(TODO, encoding="utf-8") as f:
+        sec = todo_next(f.read())
+    out(sec or "No open items in TODO.md.")
 
 
 def wait_board():
@@ -407,7 +479,7 @@ def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description="Build, flash (OTA or USB) and smoke-test the P5 Portal board.")
-    ap.add_argument("cmd", nargs="?", default="all", choices=("all", "build", "ota", "check", "usb", "size", "log"))
+    ap.add_argument("cmd", nargs="?", default="all", choices=("all", "build", "ota", "check", "usb", "size", "log", "test", "next"))
     ap.add_argument("-f", "--follow", action="store_true", help="log: print the new lines every 2 s (Ctrl+C stops)")
     ap.add_argument("--decode", action="store_true", help="log: decode the crash addresses with addr2line and firmware.elf")
     ap.add_argument("--top", type=int, default=30, help="size: number of symbols to print (default 30)")
@@ -433,6 +505,10 @@ def main():
         cmd_size(a.top, a.all)
     elif a.cmd == "log":
         cmd_log(a.follow, a.decode)
+    elif a.cmd == "test":
+        cmd_test()
+    elif a.cmd == "next":
+        cmd_next()
     else:
         cmd_build()
         cmd_ota()

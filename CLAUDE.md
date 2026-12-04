@@ -1,7 +1,7 @@
 # P5 Portal — notes for Claude
 
 ESP32-S3 Wi-Fi AP + NAT + DNS ad filter + web panel. Board: Waveshare ESP32-S3-Zero (4 MB flash, 2 MB PSRAM, WS2812 on GPIO21).
-Public repo: github.com/san40pan40/p5-portal (MIT). Plan / roadmap: `TODO.md` — read it only when picking the next task.
+Public repo: github.com/san40pan40/p5-portal (MIT). Plan / roadmap: `TODO.md` — `dev.py next` prints the part you need.
 
 ## Rules
 - Reply to the user in **Ukrainian**; code, comments, docs, commits in **English**.
@@ -12,10 +12,10 @@ Public repo: github.com/san40pan40/p5-portal (MIT). Plan / roadmap: `TODO.md` �
 - GitHub CLI: `gh`, logged in as the repo owner.
 - Keep changes small and in the existing style; no new libraries without asking.
 - Docs and code comments: **ASD-STE100 Simplified Technical English** (short sentences: ≤ 20 words for instructions, ≤ 25 for descriptions; active voice; imperative for instructions; one topic per sentence; one meaning per word; no idioms).
-  - README and release notes: load the `/asd-ste100` skill if it is installed. If not, apply the rules above by hand.
+  - README and release notes: see the `/release` skill.
   - TODO, CLAUDE.md, CHANGELOG and other docs: do not load the skill. If `~/.claude/skills/asd-ste100/scripts/ste-lint.py` exists, run it on the file and fix what it reports.
   - Code comments: follow the rules above; no skill, no linter.
-- **CHANGELOG.md** (Keep a Changelog): add every user-visible change to `## [Unreleased]` in the same commit. Before a version tag, rename Unreleased to `## [X.Y.Z] - date`. The release workflow uses that section as the release notes (Markdown, one item per line — never one long line).
+- **CHANGELOG.md** (Keep a Changelog): add every user-visible change to `## [Unreleased]` in the same commit. One item per line (the section becomes the release notes). Releases: use the `/release` skill.
 - When the user states a lasting rule or preference ("from now on", "always", tooling, language, workflow), record it here in Rules right away.
 
 ## Decisions (keep unless the user changes them)
@@ -29,7 +29,7 @@ Read `docs/ui-rules.md` before you change a page, `style.css` or `app.js`. Skip 
 
 ## Workflow (the main session is the curator — the user should not need to manage models)
 When the user says "далі", "next", "зроби пункт N" or describes a feature:
-1. Pick the task (next unchecked item in `TODO.md` if not named). Do not read the code yourself beyond what is needed to split it.
+1. Pick the task (`python3 scripts/dev.py next` if not named; do not read all of `TODO.md`). Do not read the code yourself beyond what is needed to split it.
 2. Non-trivial (several modules, new storage format, networking, tight flash/RAM) → **p5-architect** (Opus) for a plan. Trivial → skip.
 3. **p5-coder** (Sonnet): pass the step text + the relevant plan lines; it builds, flashes and checks.
    Give one coder run several steps when they touch the same files (each run starts cold and re-reads them).
@@ -49,8 +49,11 @@ python3 scripts/dev.py ota        # send the last build to the board, wait for t
 python3 scripts/dev.py check      # smoke test only: pages 200, API JSON, gzip css, DNS blocks doubleclick.net
 python3 scripts/dev.py usb        # first flash / recovery over USB (--port /dev/cu.usbmodem*, --dry-run)
 python3 scripts/dev.py size       # 30 largest symbols of firmware.elf + section totals
+python3 scripts/dev.py test       # Python + native C++ tests, summary and failures only
+python3 scripts/dev.py next       # print only the next open TODO.md section
 ```
-Python tests for the scripts: `python3 -m unittest discover -s tests`. C++ tests: `~/.platformio/penv/bin/pio test -e native` (uses clang).
+`build` also prints `FLASH DELTA` against the last build: use it, do not run `size` for each step.
+Run tests with `dev.py test`, not with `unittest` or `pio test` directly (their output is long).
 Board on the home LAN: `192.168.50.62` (override `--ip`); panel password via `--pass` or env `P5_PASS` (none now).
 pio: `~/.platformio/penv/bin/pio` (not on PATH; `dev.py` finds it). Flash use ≈ 91% of the 1.5 MB app partition — ask the user above 92%.
 
@@ -72,10 +75,10 @@ pio: `~/.platformio/penv/bin/pio` (not on PATH; `dev.py` finds it). Flash use �
 | `metrics.*` | 10 s samples × 360, CPU load, top 10 tables, `writeHist` |
 | `anti_bypass.*` | Wi-Fi RX hook on AP: drop :53/:853 to foreign IPs, optional DoH-IP :443 |
 | `log.*` | Event log ring in PSRAM, RTC crash tail, panic PC/backtrace, reset reason |
-| `i18n*` | UI text (English only): `X(ID, "text")` in `i18n_strings.h`, `T(ID)` |
+| `i18n*` | UI text (English only): `X(ID, "text")` in `i18n_strings.h`, `T(ID)`. Grep the page's ID prefix and add near it; do not read the whole file |
 | `web/web.*` | HTML helpers (`beginPage`/`card`/`tile`/`row`/`postBtn`/`ruleTable`/`redirect`), `Web::Upload`, auth (`route`/`guarded`) |
 | `web/page_*.cpp` | `/` status, `/dns` filter, `/bypass` guard, `/config` settings + OTA + update check, `/log` event log |
 | `web/style.css`, `web/app.js` | UI components and live updates; gzipped into `assets_gz.h` at build |
-| `scripts/` | `dev.py` (build/ota/check/usb/size/log), `dns_probe.py` (board DNS tests: burst/spray/blackhole/ttl), `build_lists.py`, `release_notes.py`, `version.py`, `embed_assets.py` |
+| `scripts/` | `dev.py` (build/ota/check/usb/size/log/test/next), `dns_probe.py` (board DNS tests: burst/spray/blackhole/ttl), `build_lists.py`, `release_notes.py`, `version.py`, `embed_assets.py` |
 
 Adding a page: `page_x.cpp` with `registerXPage()` → declare in `web.h`, call in `Web::begin`, menu entry in `pageStart` (web.cpp).

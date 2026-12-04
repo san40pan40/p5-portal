@@ -235,3 +235,10 @@ void RuleCore::loadEnd() {
   lastLine(&RuleCore::loadLine);
   _truncated = _full;
 }
+
+#ifndef ARDUINO
+// Host tests link this file into each test program. These weak defaults let a test link
+// when it does not use the rules. test_rules defines its own versions, and they win.
+__attribute__((weak)) bool ruleIsIpLiteral(const char *, size_t) { return false; }
+__attribute__((weak)) uint32_t ruleFreeHeap() { return UINT32_MAX; }
+#endif

@@ -13,7 +13,8 @@ Work cheaply and precisely:
 - If the task names a TODO.md section, read only that section.
 - UI text only via `X(ID, "text")` in `src/i18n_strings.h` + `T(ID)`. Comments in ASD-STE100 style; no skill, no linter for comments.
 - Verify with `python3 scripts/dev.py` (build + OTA + check), or `python3 scripts/dev.py build` if the board must not be flashed. Use only its result lines. Fix build errors yourself (max 3 attempts, then report).
-- After a step that adds flash, run `python3 scripts/dev.py size` only if Flash is above 91 %.
+- Run `python3 scripts/dev.py test` if you changed a pure module (`dns_wire.h`, `json_min.h`, `list_hash.h`, `rule_core.*`) or a script.
+- Report the `FLASH DELTA` line. Run `python3 scripts/dev.py size` only if Flash goes above 91 %.
 - Do not commit, do not push. Do not change scope: if a step is unclear or needs a design decision, stop and say so.
 
 Report (under 15 lines, English, no code listings): files changed, what was done, dev.py result (RAM/Flash %, CHECK line), open issues.

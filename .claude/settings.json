@@ -22,7 +22,9 @@
         "deny": [
             "Read(./dump/**)",
             "Read(./tools/**)",
-            "Read(./.pio/**)"
+            "Read(./.pio/**)",
+            "Read(./src/web/assets_gz.h)",
+            "Read(./src/version_gen.h)"
         ]
     }
 }
