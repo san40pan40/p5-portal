@@ -54,43 +54,28 @@ Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
 Do it after Batch 9. Look at each feature again, write the findings to a list, then fix the real problems.
 Use p5-architect for the analysis and p5-coder for the fixes. Measure before and after each change.
 - [ ] Feature review: for each page and module, check the design against its use. Find bugs, edge cases and dead code.
-- [ ] Code size: `dev.py size`, the largest symbols, printf/scanf, duplicate strings, page handlers. Goal: get back below 88 % flash.
+- [ ] Code size: `dev.py size`, the largest symbols, duplicate strings. Page handlers are 7–9 KB each, printf and scanf take about 40 KB. Goal: get back below 88 % flash.
 - [ ] Refactoring: shared helpers, long functions, module borders, globals. No behavior changes in this step.
+- [ ] Rule list swap: `RuleList` load and import change the live set in place. The DNS task then sees an empty or partial list for a short time. Build the new set apart and swap it under one short lock, as `PresetLists` does. Check the heap peak during the swap.
 - [ ] Speed: DNS answer time (`dns_probe.py`), page load time, NAT throughput (iperf through the AP), lock wait times.
 - [ ] Heat and power: measure the current and the chip temperature (internal sensor). Try CPU 160 MHz or 80 MHz, Wi-Fi TX power, LED brightness, idle task wakeups. Keep the settings that do not reduce the speed.
-- [ ] Memory: free heap and the largest free block over 24 h, task stack high-water marks, PSRAM use. Remove leaks and fragmentation.
-- [ ] Stability: 24 h soak test with clients (uplink loss, upstream DNS down, roaming, OTA). Check watchdog resets and crash logs.
-- [ ] Security: panel auth, input checks on all forms and uploads, request size limits, CSRF on POST, OTA file check.
+- [ ] Memory: free heap and the largest free block over 24 h, task stack high-water marks, PSRAM use. Remove leaks and fragmentation. If internal RAM is low, move the user rule lists to PSRAM.
+- [ ] Stability: 24 h soak test with clients (uplink loss, upstream DNS down, roaming, OTA). Check watchdog resets and crash logs. Test serve-stale: disconnect the home router from the internet.
+- [ ] Security: panel auth, input checks on all forms and uploads, request size limits, CSRF on POST, OTA file check. Add a time limit for one upload in `routeUpload`: a slow client now holds the single-thread web server.
 - [ ] Flash wear: count NVS and LittleFS writes per day. Do not write when the value did not change.
 - [ ] UI consistency: every page against `docs/ui-rules.md`, empty states, error messages, phone screen width.
-- [ ] Tests: add native tests for pure code that has none. Add board checks to `dev.py check` for each new feature.
+- [ ] Tests: add native tests for pure code that has none. Add board checks to `dev.py check` for each new feature. `dns_probe.py blackhole`: use a larger name pool, because the cache absorbs the small list in 1–2 s.
 
 ### Last. Polish before the final release (user decision: CI comes last)
 - [ ] `.github/workflows/build.yml` on push and PR: build, fail above 92 % flash, native tests, Python tests. `.clang-format` check, `pio check` (cppcheck) as a job that does not block.
 - [ ] Workflows: pin the actions by SHA, set `permissions` per job. Pin the pioarduino platform release in `platformio.ini` (not `stable`).
-- [ ] Last step: clean up all documentation. Check README, CHANGELOG, `docs/`, CLAUDE.md, code comments and the in-panel hints against the final code. Run the STE linter.
+- [ ] Last step: clean up all documentation. Check README, CHANGELOG, `docs/`, CLAUDE.md, code comments and the in-panel hints against the final code. Remove `.vscode/extensions.json.optional`. Run the STE linter.
 
-## Ideas / known gaps
-- `RuleList::add()`/`load()` mutate the live rule set in place under a chunked lock. `PresetLists` instead builds the new table off to the side and swaps it in under one short lock. Moving `RuleList` to the same pattern would remove the whole class of chunk-size/line-split bugs (found by `/simplify`, 2026-12-02).
-- `dns_probe.py blackhole` uses a small fixed name list. The cache can absorb it in 1-2 s, so the test does not always show a reliable "primary down" count. Widen the name pool or bypass the cache in the script.
-- Serve-stale is not tested on the board: it needs both upstreams down without a settings change (an upstream change clears the cache).
-- Rule list reload or a replace import: the DNS task sees an empty or partly filled list for a short time. Build the new set apart and swap it under the lock.
-- A client that sends a request body very slowly holds the web server (single thread). Add a time limit for one upload in `routeUpload`.
-- Log: IDF warnings need a core built with `CONFIG_LOG_MAXIMUM_LEVEL` = Warning (now Error). Run-time log level setting (`loglv`).
-- Remote syslog over UDP (RFC 5424) for long tests on a PC.
-- Save flash: the page handlers are 7–9 KB each (`dev.py size`). printf and scanf take about 40 KB.
-- Firmware signature (ECDSA P-256): sign in `release.yml`, check on the board (Arduino-ESP32 ≥ 3.3 `Updater_Signing`). Covers the file upload too.
-- DNS rebinding protection: drop public answers that point to private IPs (exceptions for router names).
-- CNAME cloaking check: block an answer when a CNAME target is on a blocklist.
-- Port forwarding (lwIP `ip_portmap_add`, max 32) and DHCP reservations by MAC (use the devices table).
-- Downloadable DoH server list as a second preset list.
-- DNS over TCP (large answers > 1232 bytes)
-- "Allowed domains only": also drop traffic to IPs that no allowed DNS answer returned (blocks apps with built-in IPs). Risk: shared CDN IPs. About 3 KB flash, 2 KB RAM.
-- User rule lists in PSRAM (frees internal RAM for the network). Then the 40 KB heap floor limits the lists less.
-- Panel security: Digest auth instead of Basic, option "panel only from the access point". HTTPS for the panel is not planned: self-signed certificate warnings, about 40 KB RAM per connection. For this item, consider ESPAsyncWebServer (Digest auth, WebSocket), about +30–50 KB flash.
-- Export and import of the settings (networks, access point, DNS)
-- `p5.local` name through mDNS (about 5–10 KB flash)
-- Notifications through Telegram or ntfy: internet lost, uplink changed, new device
-- `/metrics` page for Prometheus or Home Assistant
-- Other chips: classic ESP32 with PSRAM is easy. C3/C6 (no PSRAM, one core) need a list lookup in flash.
-- `.vscode/extensions.json.optional` is a PlatformIO artifact. It can be removed from the repo.
+## Not planned (user decision, 2026-12-04: the project has all the features it needs)
+The known gaps moved to Batch 10. Open one of these items again only if a real need comes up.
+- Firmware signature (ECDSA): the panel has a password, and updates come from GitHub over HTTPS.
+- DNS rebinding protection, CNAME cloaking check, DoH server preset list, DNS over TCP: small gain for a home network.
+- "Allowed domains only" IP filter: shared CDN IPs make it unreliable.
+- Digest auth, panel access from the AP only, HTTPS panel: Basic auth on the own network is sufficient.
+- IDF warning log level (needs a custom core), run-time log level, remote syslog: `dev.py log` is sufficient.
+- Port forwarding, DHCP reservations, settings export and import, mDNS name, notifications, `/metrics`, other chips.
