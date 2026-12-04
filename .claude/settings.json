@@ -1,11 +1,23 @@
 {
     "permissions": {
         "allow": [
+            "Bash(python3 scripts/dev.py:*)",
             "Bash(python scripts/dev.py:*)",
             "Bash(uv run scripts/dev.py:*)",
+            "Bash(python3 -m unittest:*)",
+            "Bash(~/.platformio/penv/bin/pio test:*)",
             "Bash(nslookup:*)",
             "Bash(git status:*)",
-            "Bash(git diff:*)"
+            "Bash(git diff:*)",
+            "Bash(git log:*)",
+            "Bash(git show:*)",
+            "Bash(git add:*)",
+            "Bash(git commit:*)",
+            "Bash(GIT_TERMINAL_PROMPT=0 git push)",
+            "Bash(gh release list:*)",
+            "Bash(gh release view:*)",
+            "Bash(gh run list:*)",
+            "Bash(gh run view:*)"
         ],
         "deny": [
             "Read(./dump/**)",

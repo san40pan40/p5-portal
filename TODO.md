@@ -1,50 +1,17 @@
 # TODO
 
 Do the items in **Next** in their order. Each item lists its files, its flash cost and its test.
-Flash budget: the app partition is 1.5 MB. The firmware now uses 90.9 %. Stop and ask the user before the use goes above 92 %.
+Flash budget: the app partition is 1.5 MB. The firmware now uses 90.9 % (v0.4.0). Stop and ask the user before the use goes above 92 %.
 
 ## Done
-- [x] Refactor into modules, English comments, README, MIT license
-- [x] OTA upload from the browser (verified over the home network)
-- [x] Several uplink networks: list of known networks with per-network static IP, strongest-network pick, roaming, nearby scan
-- [x] Settings redesign (one form per card, restart only for AP changes), one layout and component system, switches
-- [x] Lighter UI: live status via `/api/status`, pages sent in parts, gzip CSS/JS. 1-hour graphs (CPU, RAM, clients, RSSI, DNS) and top 10 tables
-- [x] Releases and update check: version from `git describe`, release workflow on `v*` tags, installation over HTTPS from the panel
-- [x] New partition table (2 × 1.5 MB app, 960 KB LittleFS), rule export and import
-- [x] Preset blocklist: one merged 48-bit list from StevenBlack and HaGeZi Light. A manual workflow builds it. The board keeps it in PSRAM and checks for updates each day.
-- [x] English-only UI (no Ukrainian text, to save flash)
-- [x] CHANGELOG.md and release notes from it
-- [x] Dev script in Python (`uv run scripts/dev.py`) for Windows and macOS
-- [x] Simplify pass A (96f8123): one preset list with a state machine and a generic download job.
-  The board checks a new list file before it replaces the old file.
-- [x] Pass C: CPU 160 MHz (about 2 °C cooler, DNS +1 ms), no STA modem sleep, no driver Wi-Fi writes to NVS.
-  DNS log without `String`, Guard hook on AP start, `dev.py size`.
-- [x] Batch 1, UI consistency: settings redesign (networks list, scan, Change password), one switch pattern.
-  UI rules in CLAUDE.md, audit fixes on all pages, readable charts.
-- [x] Batch 4, robustness: loop watchdog 30 s, OTA rollback with a 60 s check, 8 AP clients.
-  Own reconnect back-off, 120 ms scan per channel, heap numbers on the status page.
-- [x] Batch 3, panel and update security: Host must be an IP address, frame and type headers, login lockout per IP.
-  The online installation uses the checked tag. The board installs only an image with the P5 marker.
-- [x] Batch 2, logging: `log.*` ring in PSRAM with a crash tail in RTC RAM, `/log` page, restart reason, panic PC and backtrace, `dev.py log` (`-f`, `--decode`).
-- [x] Batch 7, Wi-Fi TX power: Normal / Auto / Low, applied without a restart, logged on change.
-- [x] Panel login switch (default off, admin / admin). A password reset turns it off.
-- [x] Simplify pass B: shared page helpers, one upload handler interface, one line splitter, LED activity priority, integer version compare.
+v0.4.0 is released (batches 1–7, simplify passes A–C). See CHANGELOG.md and the git log for details.
 
 ## Next
 Work in batches. One batch = one coder run (or a few, in order), one review, one commit.
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
 
-Status on 2026-12-02: v0.4.0 is out. Development on this PC stops here.
-The next session picks up **Batch 8** below. Its design is already written out. No step of it started yet.
-
-### Release v0.3.0 (done, tag pushed and published)
-- [x] README, CHANGELOG. Tag **v0.3.0** pushed and released.
-
-### Release v0.4.0 (done, tag pushed and published)
-- [x] Batch 7, Wi-Fi TX power (Normal / Auto / Low). README, CHANGELOG, tag **v0.4.0** pushed and released.
-- [x] `/code-review` on the whole DNS engine (batches 5-7): 9 findings, 2 of them real silent-drop bugs. Fixed.
-- [x] `/simplify` on the same diff: 10 findings (duplication, timers, a bitfield, per-query strlen). Fixed.
+Status on 2026-12-04: development continues on the Mac. Start with **Batch 8**. Its design is ready; no step started yet.
 
 ### Batch 8. Devices and per-device access
 Files: new `devices.*`, new `web/page_devices.cpp`, `anti_bypass.*`, `dns_filter.*`, `app_config.*`, `web/page_dns.cpp`, `web/page_status.cpp`, `web/page_guard.cpp`.
