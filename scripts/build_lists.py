@@ -42,6 +42,7 @@
 # Protected domains (PROTECTED and their subdomains) never go into the list. The board downloads
 # firmware and lists from them, so a bad upstream list must not block the update channel.
 import argparse
+import concurrent.futures
 import datetime
 import hashlib
 import json
@@ -207,13 +208,15 @@ def main():
 
     texts = {}
     src_h = hashlib.sha256()
-    for src in sources:
-        url = os.path.join(args.local, src["id"] + ".txt") if args.local else src["url"]
-        try:
-            texts[src["id"]] = fetch(url)
-        except Exception as e:  # noqa: BLE001 - report and fail the build
-            sys.exit("ERROR: %s: cannot read %s: %s" % (src["id"], url, e))
-        src_h.update(hashlib.sha256(texts[src["id"]]).digest())
+    urls = [os.path.join(args.local, src["id"] + ".txt") if args.local else src["url"] for src in sources]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:   # downloads run in parallel
+        jobs = [pool.submit(fetch, url) for url in urls]
+        for src, url, job in zip(sources, urls, jobs):
+            try:
+                texts[src["id"]] = job.result()
+            except Exception as e:  # noqa: BLE001 - report and fail the build
+                sys.exit("ERROR: %s: cannot read %s: %s" % (src["id"], url, e))
+            src_h.update(hashlib.sha256(texts[src["id"]]).digest())
     src_sha = src_h.hexdigest()[:16]
 
     prev = None

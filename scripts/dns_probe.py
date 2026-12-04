@@ -25,7 +25,6 @@
 # --pass or from the environment variable P5_PASS, same as dev.py.
 # Exit code 1: a check failed.
 import argparse
-import os
 import random
 import select
 import socket
@@ -37,7 +36,8 @@ import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import dev   # same scripts/ dir: reuse its DNS answer walk and its authenticated HTTP helpers
+import dev   # same scripts/ dir: reuse its DNS wire helpers and its authenticated HTTP helpers
+from dev import answer_ips, build_query, reply_id, walk_answers  # noqa: E402
 
 BLACKHOLE = "192.0.2.1"                           # TEST-NET-1: nobody answers
 SPRAY_IP = bytes([6, 6, 6, 6])                   # the address in the forged answers
@@ -47,42 +47,11 @@ NAMES = ["example.com", "wikipedia.org", "github.com", "cloudflare.com", "python
 BLOCKED = ["doubleclick.net", "ads.doubleclick.net", "adnxs.com", "x.taboola.com"]   # default blocklist
 
 
-def build_query(qid, name, qtype=1):
-    """A DNS query with one question and RD=1."""
-    hdr = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0)
-    q = b"".join(bytes([len(p)]) + p.encode("ascii") for p in name.split(".")) + b"\0"
-    return hdr + q + struct.pack(">HH", qtype, 1)
-
-
 def forged_reply(qid, name, qtype=1):
     """A forged answer to build_query(qid, name): one A record with SPRAY_IP."""
     q = build_query(qid, name, qtype)
     hdr = struct.pack(">HHHHHH", qid, 0x8180, 1, 1, 0, 0)
     return hdr + q[12:] + struct.pack(">HHHIH", 0xC00C, 1, 1, 60, 4) + SPRAY_IP
-
-
-def walk_answers(pkt):
-    """Yields (rtype, ttl, rdata) for each answer record of one question, after the question.
-    Shared by answer_ips and answer_ttls below; reuses dev.skip_name for the name skip instead
-    of a second hand-written copy of it. Raises on a malformed packet; the callers below turn
-    that into an empty result, same as before.
-    """
-    an = struct.unpack(">H", pkt[6:8])[0]
-    i = dev.skip_name(pkt, 12) + 4             # past the one question (name + qtype + qclass)
-    for _ in range(an):
-        i = dev.skip_name(pkt, i)
-        rtype, _cls, ttl, rdlen = struct.unpack(">HHIH", pkt[i:i + 10])
-        i += 10
-        yield rtype, ttl, pkt[i:i + rdlen]
-        i += rdlen
-
-
-def answer_ips(pkt):
-    """The A record addresses of an answer to one question."""
-    try:
-        return [rdata for rtype, _ttl, rdata in walk_answers(pkt) if rtype == 1 and len(rdata) == 4]
-    except (IndexError, struct.error):
-        return []
 
 
 def answer_ttls(pkt):
@@ -134,13 +103,6 @@ def delta(before, after):
     if before is None or after is None:
         return "limited ?, spoof ? (no /api/status)"
     return f"limited +{after[0] - before[0]}, spoof +{after[1] - before[1]}"
-
-
-def reply_id(pkt):
-    """The ID of a DNS answer, or None if it is no answer."""
-    if len(pkt) < 12 or not pkt[2] & 0x80:
-        return None
-    return struct.unpack(">H", pkt[:2])[0]
 
 
 def percentile(values, p):
@@ -371,10 +333,7 @@ def cmd_blackhole(a):
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="DNS load probes for the board")
     ap.add_argument("cmd", choices=["burst", "slowexport", "spray", "blackhole", "ttl"])
-    ap.add_argument("--ip", default=os.environ.get("P5_IP", "192.168.50.62"))
-    ap.add_argument("--pass", dest="password", default=os.environ.get("P5_PASS", ""),
-                    help="panel password (default: env P5_PASS)")
-    ap.add_argument("--user", default="admin", help="panel login, used with --pass (default admin)")
+    dev.add_board_args(ap)
     ap.add_argument("--count", type=int, default=200, help="burst: queries")
     ap.add_argument("--rate", type=float, default=None, help="queries per second (burst 40, slowexport 20)")
     ap.add_argument("--local", action="store_true", help="burst: blocked names only (answered by the board)")

@@ -9,11 +9,13 @@
 # "all" is the default. It does build, then ota, then check.
 # "test" runs the Python tests and the native C++ tests and prints only the summary and the failures.
 # "next" prints only the first TODO.md section that has an open item.
-# "log" prints the event log of the board: -f follows the new lines, --decode decodes crash addresses.
+# "log" prints the last 40 lines of the event log (--tail N, 0 = all): -f follows the new lines,
+# --decode decodes crash addresses.
 # The panel password comes from --pass or from the environment variable P5_PASS.
 # Exit code 1: a step failed.
 import argparse
 import base64
+import heapq
 import json
 import os
 import random
@@ -32,7 +34,7 @@ BIN = os.path.join(ROOT, ".pio", "build", "esp32-s3-zero", "firmware.bin")
 ELF = os.path.join(ROOT, ".pio", "build", "esp32-s3-zero", "firmware.elf")
 FLASH_LAST = os.path.join(ROOT, ".pio", "flash_last.txt")
 TODO = os.path.join(ROOT, "TODO.md")
-PAGES = ("/", "/dns", "/bypass", "/config", "/log", "/style.css", "/app.js")
+PAGES = ("/", "/dns", "/bypass", "/config", "/log", "/app.js")   # /style.css: see the gzip check
 
 # esptool prints Unicode progress bars. In a cp1251 console, the output thread of PIO stops
 # with an error and the upload does not end. UTF-8 mode prevents this.
@@ -51,26 +53,43 @@ def fail(line):
     sys.exit(1)
 
 
-def find_pio():
-    home = os.path.expanduser("~")
-    for p in (os.path.join(home, ".platformio", "penv", "Scripts", "pio.exe"),
-              os.path.join(home, ".platformio", "penv", "bin", "pio")):
+PIO_HOME = os.path.join(os.path.expanduser("~"), ".platformio")
+EXE = ".exe" if os.name == "nt" else ""
+
+
+def find_exe(name, *paths):
+    """Returns the first file of paths that exists, else name from PATH. Stops if neither exists."""
+    for p in paths:
         if os.path.isfile(p):
             return p
-    p = shutil.which("pio") or shutil.which("platformio")
+    p = shutil.which(name)
     if not p:
-        fail("pio not found: install PlatformIO")
+        fail(f"{name} not found: install PlatformIO")
     return p
 
 
-def run_pio(args, keep, lines_out=None):
+def find_pio():
+    return find_exe("pio", os.path.join(PIO_HOME, "penv", "Scripts" if EXE else "bin", "pio" + EXE))
+
+
+def run(cmd, **kw):
+    """Runs a program and captures its output as text. Keyword arguments go to subprocess.run."""
+    kw.setdefault("stderr", subprocess.PIPE)
+    return subprocess.run(cmd, stdout=subprocess.PIPE, encoding="utf-8", errors="replace", **kw)
+
+
+def run_pio(args, keep, lines_out=None, env=None):
     """Runs pio and prints the lines that match the regex keep. Returns the exit code.
+    If no printed line names an error after a failure, prints the last 25 lines of the output.
     If lines_out is a list, the function puts all matching lines into it (also those after the first 40)."""
-    r = subprocess.run([find_pio(), *args], cwd=ROOT, env=PIO_ENV, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+    r = run([find_pio(), *args], cwd=ROOT, env=env or PIO_ENV, stderr=subprocess.STDOUT)
     lines = [s.strip() for s in r.stdout.splitlines() if re.search(keep, s, re.I)]
     for s in lines[:40]:
         out(s)
+    if r.returncode and not any(re.search(r"error", s, re.I) for s in lines):
+        out("---- last pio lines ----")
+        for s in r.stdout.splitlines()[-25:]:
+            out(s.rstrip())
     if lines_out is not None:
         lines_out.extend(lines)
     return r.returncode
@@ -152,23 +171,18 @@ def get_json(path, ip=None, auth=None):
 
 
 # ---------------------------------------------------------------- DNS
-def dns_a(name):
-    """Sends an A query to the board on UDP port 53. Returns the IPv4 answers, or None if no answer."""
-    qid = random.randrange(65536)
-    q = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0)
-    q += b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0"
-    q += struct.pack(">HH", 1, 1)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.settimeout(3)
-        for _ in range(2):
-            try:
-                s.sendto(q, (ip, 53))
-                r, _ = s.recvfrom(1500)
-            except OSError:
-                continue
-            if len(r) >= 12 and struct.unpack(">H", r[:2])[0] == qid:
-                return parse_a(r)
-    return None
+def build_query(qid, name, qtype=1):
+    """A DNS query with one question and RD=1."""
+    hdr = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0)
+    q = b"".join(bytes([len(p)]) + p.encode("ascii") for p in name.split(".")) + b"\0"
+    return hdr + q + struct.pack(">HH", qtype, 1)
+
+
+def reply_id(pkt):
+    """The ID of a DNS answer, or None if it is no answer."""
+    if len(pkt) < 12 or not pkt[2] & 0x80:
+        return None
+    return struct.unpack(">H", pkt[:2])[0]
 
 
 def skip_name(r, i):
@@ -182,22 +196,42 @@ def skip_name(r, i):
     return i
 
 
-def parse_a(r):
-    qd, an = struct.unpack(">HH", r[4:8])
-    i = 12
-    for _ in range(qd):
-        i = skip_name(r, i) + 4
-    ips = []
+def walk_answers(pkt):
+    """Yields (rtype, ttl, rdata) for each answer record of one question.
+    Raises IndexError or struct.error on a malformed packet."""
+    an = struct.unpack(">H", pkt[6:8])[0]
+    i = skip_name(pkt, 12) + 4             # past the one question (name + qtype + qclass)
     for _ in range(an):
-        i = skip_name(r, i)
-        if i + 10 > len(r):
-            break
-        rtype, _, _, rdlen = struct.unpack(">HHIH", r[i:i + 10])
+        i = skip_name(pkt, i)
+        rtype, _cls, ttl, rdlen = struct.unpack(">HHIH", pkt[i:i + 10])
         i += 10
-        if rtype == 1 and rdlen == 4:
-            ips.append(socket.inet_ntoa(r[i:i + 4]))
+        yield rtype, ttl, pkt[i:i + rdlen]
         i += rdlen
-    return ips
+
+
+def answer_ips(pkt):
+    """The A record addresses (4 raw bytes each) of an answer to one question."""
+    try:
+        return [rdata for rtype, _ttl, rdata in walk_answers(pkt) if rtype == 1 and len(rdata) == 4]
+    except (IndexError, struct.error):
+        return []
+
+
+def dns_a(name):
+    """Sends an A query to the board on UDP port 53. Returns the IPv4 answers, or None if no answer."""
+    qid = random.randrange(65536)
+    q = build_query(qid, name)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(3)
+        for _ in range(2):
+            try:
+                s.sendto(q, (ip, 53))
+                r, _ = s.recvfrom(1500)
+            except OSError:
+                continue
+            if reply_id(r) == qid:
+                return [socket.inet_ntoa(a) for a in answer_ips(r)]
+    return None
 
 
 # ---------------------------------------------------------------- commands
@@ -221,13 +255,14 @@ def cmd_build():
 
 def cmd_test():
     bad = 0
-    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=ROOT,
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+    r = run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=ROOT, stderr=subprocess.STDOUT)
     keep = [s for s in r.stdout.splitlines() if re.match(r"(FAIL|ERROR):|Ran \d+|OK|FAILED|\w*Error\b", s)]
     for s in keep[:30]:
         out("py: " + s)
     bad |= r.returncode
-    bad |= run_pio(["test", "-e", "native", "-d", ROOT], r"FAIL|error:|test cases|Error|Undefined symbols|^\s+\"|ld: ")
+    # Own build folder: pio removes the build of the other envs when it runs one env in the same folder
+    native = dict(PIO_ENV, PLATFORMIO_BUILD_DIR=os.path.join(ROOT, ".pio", "build-native"))
+    bad |= run_pio(["test", "-e", "native", "-d", ROOT], env=native, keep=r"FAIL|error:|test cases|Error|Undefined symbols|^\s+\"|ld: ")
     out("TESTS FAILED" if bad else "TESTS OK")
     if bad:
         sys.exit(1)
@@ -240,10 +275,11 @@ def cmd_next():
 
 
 def wait_board():
-    for _ in range(30):
+    end = time.time() + 30
+    while time.time() < end:
         if request("/", timeout=2)[0] == 200:
             return True
-        time.sleep(1)
+        time.sleep(0.5)
     return False
 
 
@@ -255,8 +291,9 @@ def cmd_ota():
         fw = f.read()
     # The form on /config sends the file in the multipart field "fw"
     boundary = f"----p5dev{random.randrange(1 << 48):x}"
-    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"fw\"; filename=\"firmware.bin\"\r\n"
-            "Content-Type: application/octet-stream\r\n\r\n").encode() + fw + f"\r\n--{boundary}--\r\n".encode()
+    head = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"fw\"; filename=\"firmware.bin\"\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n")
+    body = b"".join((head.encode(), fw, f"\r\n--{boundary}--\r\n".encode()))
     # The board refuses updates for 60 s after a new firmware starts, and while a list download runs: retry.
     for _ in range(18):
         _, _, resp = request("/update", body, {"Content-Type": f"multipart/form-data; boundary={boundary}"}, 120)
@@ -294,9 +331,9 @@ def cmd_check():
             out(f"FAIL /api/hist?set={s}: no JSON")
             bad += 1
     # The board keeps the static files gzipped and sends them gzipped
-    _, hd, _ = request("/style.css", headers={"Accept-Encoding": "gzip"})
-    if (hd.get("Content-Encoding") or "").lower() != "gzip":
-        out("FAIL /style.css: not gzip")
+    code, hd, _ = request("/style.css", headers={"Accept-Encoding": "gzip"})
+    if code != 200 or (hd.get("Content-Encoding") or "").lower() != "gzip":
+        out(f"FAIL /style.css: {code}, not gzip")
         bad += 1
     ads = dns_a("doubleclick.net")
     if not ads or "0.0.0.0" not in ads:
@@ -320,7 +357,7 @@ def cmd_check():
         bad += 1
     if bad:
         sys.exit(1)
-    out("CHECK OK (7 pages 200, api + hist + log, gzip css, DNS blocks + resolves)")
+    out(f"CHECK OK ({len(PAGES) + 1} pages 200, api + hist + log, gzip css, DNS blocks + resolves)")
 
 
 def cmd_usb(port, dry_run):
@@ -334,19 +371,9 @@ def cmd_usb(port, dry_run):
 
 def find_tool(name):
     """Returns the path of a toolchain program, for example "nm" or "addr2line"."""
-    home = os.path.expanduser("~")
-    exe = "xtensa-esp32s3-elf-" + name + (".exe" if os.name == "nt" else "")
-    p = os.path.join(home, ".platformio", "packages", "toolchain-xtensa-esp32s3", "bin", exe)
-    if os.path.isfile(p):
-        return p
-    p = shutil.which("xtensa-esp32s3-elf-" + name)
-    if not p:
-        fail(f"xtensa-esp32s3-elf-{name} not found: install PlatformIO")
-    return p
-
-
-def find_nm():
-    return find_tool("nm")
+    exe = "xtensa-esp32s3-elf-" + name
+    pkgs = ("toolchain-xtensa-esp-elf", "toolchain-xtensa-esp32s3")   # new and old package names
+    return find_exe(exe, *(os.path.join(PIO_HOME, "packages", d, "bin", exe + EXE) for d in pkgs))
 
 
 # ---------------------------------------------------------------- event log
@@ -381,8 +408,7 @@ def decode(text):
         return
     if not os.path.isfile(ELF):
         fail("No firmware.elf. Run: dev.py build (the build must match the firmware on the board)")
-    r = subprocess.run([find_tool("addr2line"), "-pfiaC", "-e", ELF, *addrs], stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    r = run([find_tool("addr2line"), "-pfiaC", "-e", ELF, *addrs])
     if r.returncode:
         fail("addr2line failed: " + r.stderr.strip()[:200])
     out("---- decoded crash addresses ----")
@@ -403,12 +429,16 @@ def restarted(boot, new_boot, pos, end, text):
     return False
 
 
-def cmd_log(follow, dec):
+def cmd_log(follow, dec, tail):
     code, hd, body = request("/api/log", timeout=10)
     if code != 200:
         fail(f"FAIL /api/log -> {code}")
     text = body.decode("utf-8", "replace")
-    print(text, end="", flush=True)
+    lines = text.splitlines(keepends=True)
+    if tail and len(lines) > tail:
+        out(f"---- last {tail} of {len(lines)} lines (--tail 0 prints all) ----")
+        lines = lines[-tail:]
+    print("".join(lines), end="", flush=True)
     if dec:
         decode(text)
     if not follow:
@@ -438,29 +468,23 @@ def cmd_size(top, include_ram):
     """Prints the largest flash symbols and the size totals of the last build."""
     if not os.path.isfile(ELF):
         fail("No firmware.elf. Run: dev.py build")
-    r = subprocess.run([find_nm(), "--size-sort", "-S", "-C", "--radix=d", ELF],
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    r = run([find_tool("nm"), "-S", "-C", "--radix=d", ELF])
     if r.returncode:
         fail("nm failed: " + r.stderr.strip()[:200])
     syms = []
-    kinds = "TRDB"
+    kinds = "TRDB" if include_ram else "TR"
     for line in r.stdout.splitlines():
         # Line format: <address> <size> <type> <name>
         p = line.split(None, 3)
         if len(p) < 4 or len(p[2]) != 1 or not p[1].isdigit():
             continue
         size, typ, name = int(p[1]), p[2], p[3]
-        if typ.upper() not in kinds:
-            continue
-        if typ.upper() in "TR" or include_ram:
+        if typ.upper() in kinds:
             syms.append((size, typ, name))
-    syms.sort(key=lambda s: -s[0])
-    for size, typ, name in syms[:top]:
+    for size, typ, name in heapq.nlargest(top, syms, key=lambda s: s[0]):
         out(f"{size:8d} {typ} {name if len(name) <= 90 else name[:87] + '...'}")
     # nm does not tell flash rodata from RAM data on this chip: take the totals from the sections
-    sz = find_nm()[::-1].replace("mn-", "ezis-", 1)[::-1]   # ...-elf-nm(.exe) -> ...-elf-size(.exe)
-    r = subprocess.run([sz, "-A", ELF], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       encoding="utf-8", errors="replace")
+    r = run([find_tool("size"), "-A", ELF])
     if r.returncode:
         fail("size failed: " + r.stderr.strip()[:200])
     groups = {"flash code": (".flash.text",), "flash rodata": (".flash.rodata", ".flash.appdesc"),
@@ -475,46 +499,47 @@ def cmd_size(top, include_ram):
     out("TOTAL " + "  ".join(f"{k} {v / 1024:.1f} KB" for k, v in totals.items()))
 
 
+DEFAULT_IP = os.environ.get("P5_IP", "192.168.50.62")
+
+
+def add_board_args(ap):
+    """The board address and panel login options. dns_probe.py uses them too."""
+    ap.add_argument("--ip", default=DEFAULT_IP, help=f"board address (default {DEFAULT_IP}, env P5_IP)")
+    ap.add_argument("--pass", dest="password", default=os.environ.get("P5_PASS", ""),
+                    help="panel password (default: env P5_PASS)")
+    ap.add_argument("--user", default="admin", help="panel login, used with --pass (default admin)")
+
+
 def main():
     global ip, auth
     # pio lines can contain characters that a cp1251 console cannot show
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(errors="replace")
+    cmds = {
+        "all": lambda a: (cmd_build(), cmd_ota(), cmd_check()),
+        "build": lambda a: cmd_build(),
+        "ota": lambda a: cmd_ota(),
+        "check": lambda a: cmd_check(),
+        "usb": lambda a: cmd_usb(a.port, a.dry_run),
+        "size": lambda a: cmd_size(a.top, a.all),
+        "log": lambda a: cmd_log(a.follow, a.decode, a.tail),
+        "test": lambda a: cmd_test(),
+        "next": lambda a: cmd_next(),
+    }
     ap = argparse.ArgumentParser(description="Build, flash (OTA or USB) and smoke-test the P5 Portal board.")
-    ap.add_argument("cmd", nargs="?", default="all", choices=("all", "build", "ota", "check", "usb", "size", "log", "test", "next"))
+    ap.add_argument("cmd", nargs="?", default="all", choices=tuple(cmds))
     ap.add_argument("-f", "--follow", action="store_true", help="log: print the new lines every 2 s (Ctrl+C stops)")
     ap.add_argument("--decode", action="store_true", help="log: decode the crash addresses with addr2line and firmware.elf")
+    ap.add_argument("--tail", type=int, default=40, help="log: print only the last N lines first (default 40, 0 = all)")
     ap.add_argument("--top", type=int, default=30, help="size: number of symbols to print (default 30)")
     ap.add_argument("--all", action="store_true", help="size: include RAM symbols (D, B) in the list")
-    ap.add_argument("--ip", default="192.168.50.62", help="board address (default 192.168.50.62)")
-    ap.add_argument("--pass", dest="password", default=os.environ.get("P5_PASS", ""),
-                    help="panel password (default: env P5_PASS)")
-    ap.add_argument("--user", default="admin", help="panel login, used with --pass (default admin)")
+    add_board_args(ap)
     ap.add_argument("--port", default="", help="usb: serial port (default: auto)")
     ap.add_argument("--dry-run", action="store_true", help="usb: print the pio command, do not run it")
     a = ap.parse_args()
     ip = a.ip
     auth = basic_auth(a.user, a.password)
-    if a.cmd == "build":
-        cmd_build()
-    elif a.cmd == "ota":
-        cmd_ota()
-    elif a.cmd == "check":
-        cmd_check()
-    elif a.cmd == "usb":
-        cmd_usb(a.port, a.dry_run)
-    elif a.cmd == "size":
-        cmd_size(a.top, a.all)
-    elif a.cmd == "log":
-        cmd_log(a.follow, a.decode)
-    elif a.cmd == "test":
-        cmd_test()
-    elif a.cmd == "next":
-        cmd_next()
-    else:
-        cmd_build()
-        cmd_ota()
-        cmd_check()
+    cmds[a.cmd](a)
 
 
 if __name__ == "__main__":
