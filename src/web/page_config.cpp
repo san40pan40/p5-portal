@@ -75,6 +75,8 @@ static void netsCard(String &b) {
     b += "<details class=nr name=n><summary class=ln><span class=nm><b>" + esc(n.ssid) + "</b> ";
     if (live) b += tag(T(CF_NET_CONNECTED), "ok") + " ";
     if (Net::inScan(n.ssid.c_str())) b += tag(T(CF_NET_IN_RANGE)) + " ";
+    if (!live && Net::failReason() && Net::failIsPass(Net::failReason()) && n.ssid == Net::failSsid())
+      b += tag(T(CF_NET_BADPASS), "bad") + " ";
     if (n.st.on) b += tag(T(CF_NET_STATIC));
     b += "<br><small class=mut>" + (n.st.on ? n.st.ip.toString() : String(T(CF_NET_DHCP))) +
          "</small></span><span class='btn gh s'>" + T(CF_NET_EDIT) + "</span></summary><form method=POST action='/net/save'>"

@@ -43,6 +43,13 @@ bool     natOn();
 uint32_t staSince();    // uptimeSec() when the uplink came up
 // Seconds since boot from the 64-bit esp_timer (millis() wraps after 49.7 days)
 inline uint32_t uptimeSec() { return esp_timer_get_time() / 1000000; }
+// Last failed join (reason code, 0 = none) and its SSID. Cleared when the uplink gets an IP.
+uint8_t     failReason();
+const char *failSsid();
+const char *reasonText(uint8_t r);   // short word for a Wi-Fi disconnect reason code
+bool        failIsPass(uint8_t r);   // reason that often means a wrong password (or a weak signal)
+bool        joining();     // a join runs: no IP yet and no failure yet
+const char *joinSsid();    // SSID of the network being joined / tried last
 uint32_t staDrops();    // how many times the uplink was lost
 Check    lastCheck();
 bool     internetOk();

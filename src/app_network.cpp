@@ -18,6 +18,8 @@ static volatile bool     s_addrsDirty    = false;   // board/router addresses ch
 static volatile uint32_t s_staSince      = 0;
 static volatile uint32_t s_staDrops      = 0;
 static volatile bool     s_planned       = false;   // the next disconnect is ours (roam / list change)
+static volatile uint8_t  s_failReason    = 0;       // last failed join (0 = none). Cleared on GOT_IP
+static char              s_failSsid[33]  = "";      // SSID of that join
 
 // ---- Uplink selection and the scan cache. Touched only from loop() / web handlers (one task) ----
 // Disconnected: waits between retries (re-scan / join), in seconds. A connection resets the step.
@@ -97,7 +99,7 @@ static void checkTask(void *) {
 }
 
 // Short words for the common Wi-Fi disconnect reasons (for the log)
-static const char *reasonText(uint8_t r) {
+const char *reasonText(uint8_t r) {
   static const struct { uint8_t code; const char *text; } R[] = {
     {2, "auth expired"}, {3, "auth leave"}, {4, "assoc expired"}, {8, "left"}, {15, "handshake timeout"},
     {200, "beacon timeout"}, {201, "no AP found"}, {202, "auth failed"}, {203, "assoc failed"}, {204, "handshake timeout"},
@@ -111,6 +113,7 @@ static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
   if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
     s_staConnected = true;
     s_planned = false;
+    s_failReason = 0;
     s_staSince = uptimeSec();
     s_addrsDirty = true;
     IPAddress ip = WiFi.localIP();
@@ -124,18 +127,32 @@ static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
       else LOGE("net", "NAT failed");
     }
     requestCheck();
-  } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED && s_staConnected) {
-    s_staConnected = false;
-    if (s_planned) {                               // our own switch, not a failure
-      s_planned = false;
-      LOGI("net", "left uplink (switching)");
-    } else {
-      s_staDrops = s_staDrops + 1;
-      uint8_t r = info.wifi_sta_disconnected.reason;
-      LOGW("net", "uplink lost, reason %u (%s)", (unsigned)r, reasonText(r));
+  } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    uint8_t r = info.wifi_sta_disconnected.reason;
+    if (s_staConnected) {
+      s_staConnected = false;
+      if (s_planned) {                             // our own switch, not a failure
+        s_planned = false;
+        LOGI("net", "left uplink (switching)");
+      } else {
+        s_staDrops = s_staDrops + 1;
+        LOGW("net", "uplink lost, reason %u (%s)", (unsigned)r, reasonText(r));
+      }
+    } else if (!s_planned && s_active >= 0) {      // a join that did not work
+      // Log only when the SSID or the reason changes, so retries do not fill the log
+      bool changed = r != s_failReason || strcmp(s_failSsid, s_activeSsid);
+      strlcpy(s_failSsid, s_activeSsid, sizeof(s_failSsid));
+      s_failReason = r;
+      if (changed) LOGW("net", "join \"%s\" failed, reason %u (%s)", s_failSsid, (unsigned)r, reasonText(r));
     }
   }
 }
+
+uint8_t     failReason() { return s_failReason; }
+const char *failSsid()   { return s_failSsid; }
+bool        failIsPass(uint8_t r) { return r == 2 || r == 15 || r == 202 || r == 204; }
+bool        joining()    { return !s_staConnected && !s_failReason && s_active >= 0 && s_attemptAt; }
+const char *joinSsid()   { return s_activeSsid; }
 
 int8_t knownIndex(const char *ssid) {
   for (uint8_t i = 0; i < settings.netCount; i++)

@@ -45,6 +45,26 @@ static String rssiLabel(bool sta, int rssi) {
 static String freeRam() { return kb(ESP.getFreeHeap(), ESP.getHeapSize()); }
 static String clients() { return String(WiFi.softAPgetStationNum()) + "/" + String(Config::AP_MAX_CLIENTS); }
 
+// Uplink state text for a router that is not connected. cls gets the tag colour.
+static String uplinkState(const char *&cls) {
+  char b[96];
+  uint8_t r = Net::failReason();
+  cls = "bad";
+  if (r) {
+    const char *ss = Net::failSsid();
+    if (Net::failIsPass(r)) snprintf(b, sizeof(b), T(ST_UP_BADPASS), ss);
+    else if (r == 201) snprintf(b, sizeof(b), T(ST_UP_NOTFOUND), ss);
+    else snprintf(b, sizeof(b), T(ST_UP_OTHER), ss, Net::reasonText(r), (unsigned)r);
+  } else if (Net::joining()) {
+    cls = "warn";
+    snprintf(b, sizeof(b), T(ST_UP_JOINING), Net::joinSsid());
+  } else {
+    cls = "warn";
+    snprintf(b, sizeof(b), "%s", T(ST_UP_NONE));
+  }
+  return b;
+}
+
 static void handleRoot() {
   const Config::Settings &cfg = Config::settings;
   bool sta = Net::staConnected();
@@ -83,7 +103,9 @@ static void handleRoot() {
     const Config::KnownNet *act = an >= 0 && an < cfg.netCount ? &cfg.nets[an] : nullptr;
     p += row(T(ST_NETWORK), esc(sta ? WiFi.SSID() : act ? act->ssid : cfg.nets[0].ssid));
     if (!sta) {
-      p += row(T(ST_STATUS), tag(T(ST_NOT_CONNECTED), "bad") + " <span class=mut>" + T(ST_RETRY_HINT) + "</span>");
+      const char *uc;
+      String ut = uplinkState(uc);
+      p += row(T(ST_STATUS), "<span class='tag " + String(uc) + "' data-k=us>" + esc(ut) + "</span> <span class=mut>" + T(ST_RETRY_HINT) + "</span>");
     } else {
       p += row(T(ST_STATUS), tag(T(ST_CONNECTED), "ok") + " <span class=mut>" + fmtDur(Net::uptimeSec() - Net::staSince()) + "</span>");
       p += row(T(ST_SIGNAL), "<span class=" + String(rssiClass(rssi)) + ">" + String(rssi) + " dBm</span> (" + rssiText(rssi) + ")");
@@ -151,17 +173,23 @@ static void handleApiStatus() {
   bool inet = sta && n.ok;
   int rssi = sta ? WiFi.RSSI() : 0;
   const char *hc, *ht = hdrState(hc);
-  char j[640];
+  String us;
+  const char *uc = "ok";
+  if (!sta && Config::settings.netCount) {             // not connected: same text as the page
+    us = uplinkState(uc);
+    us.replace("\"", "'");                       // JSON is not escaped here
+  }
+  char j[800];
   snprintf(j, sizeof(j),
            "{\"hd\":[\"\",\"%s\"],\"ht\":\"%s\",\"cl\":\"%s\",\"in\":[\"%s\",\"%s\"],\"inl\":\"%s\",\"rs\":[\"%s\",\"%s\"],"
-           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"fallback\":%u,\"pdown\":%u,\"cache\":%u,\"chit\":%u,\"cmiss\":%u,\"stale\":%u,\"dstk\":%u,\"ram\":\"%s\"}",
+           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"fallback\":%u,\"pdown\":%u,\"cache\":%u,\"chit\":%u,\"cmiss\":%u,\"stale\":%u,\"dstk\":%u,\"ram\":\"%s\",\"us\":[\"%s\",\"%s\"]}",
            hc, ht, clients().c_str(), inetVal(inet, n.ms).c_str(), inetCls(inet),
            inetLabel(inet), rssiVal(sta, rssi).c_str(), rssiCls(sta, rssi), rssiLabel(sta, rssi).c_str(),
            fmtDur(Net::uptimeSec()).c_str(), (unsigned)dns.statTotal, (unsigned)dns.statBlocked, blockedLabel().c_str(),
            (unsigned)dns.statForwarded, (unsigned)dns.statFailed, (unsigned)dns.statLimited,
            (unsigned)dns.statSpoof, (unsigned)dns.statFallback, (unsigned)dns.primaryDown(),
            (unsigned)dns.cacheEntries(), (unsigned)dns.statCacheHit, (unsigned)dns.statCacheMiss,
-           (unsigned)dns.statStale, (unsigned)dns.stackFree(), freeRam().c_str());
+           (unsigned)dns.statStale, (unsigned)dns.stackFree(), freeRam().c_str(), us.c_str(), uc);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", j);
 }
