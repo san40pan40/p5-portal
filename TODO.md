@@ -23,7 +23,7 @@ Design (architect plan, checked against the current code on 2026-12-02):
 - "No internet": the Guard RX hook checks devices before the Guard on/off gate. Device modes then work even with the Guard off.
   The hook keys this on the source MAC, not the IP, so a static IP cannot dodge it. Exceptions: ARP, to the AP IP, broadcast, DHCP (UDP 67/68). Everything else drops, including ICMP, IPv6 and fragments. DNS answers 0.0.0.0.
 - "Allowed domains only": one shared allowlist (`/allow_only.txt`), default entries are the captive-portal check names (`connectivitycheck.gstatic.com`, `captive.apple.com`, `www.msftconnecttest.com`, `detectportal.firefox.com` — without them, a phone decides the Wi-Fi has no internet). DNS answers 0.0.0.0 for other names. The hook always drops DoT (:853) and DoH IPs for these devices.
-- New, unknown devices get normal access.
+- New, unknown devices get mode 1 (no internet) by default. The user allows each device one by one (user decision, 2026-12-04).
 - The device check in `handleQuery` runs after `localZone`, before the cache lookup. The board applies it while the DNS filter is off, and for a cached name.
 - Limits (show a hint in the panel): phones use a private MAC per network. A new private MAC makes a new, unrestricted device. The feature does not stop mobile data. It controls only clients of the access point. Kick does not ban a device — it can rejoin at once.
 - Decision made: the Status page client table becomes "n of 8 connected" plus a link to `/devices`, instead of two client tables.
@@ -50,9 +50,25 @@ Files: `dns_filter.*`, `web/page_dns.cpp`, `app_config.*`.
 - Cost: about 4 KB flash.
 - [ ] Then: README, CHANGELOG, ask the user, tag **v0.5.0**.
 
+### Batch 10. Full audit after all features (user decision, 2026-12-04)
+Do it after Batch 9. Look at each feature again, write the findings to a list, then fix the real problems.
+Use p5-architect for the analysis and p5-coder for the fixes. Measure before and after each change.
+- [ ] Feature review: for each page and module, check the design against its use. Find bugs, edge cases and dead code.
+- [ ] Code size: `dev.py size`, the largest symbols, printf/scanf, duplicate strings, page handlers. Goal: get back below 88 % flash.
+- [ ] Refactoring: shared helpers, long functions, module borders, globals. No behavior changes in this step.
+- [ ] Speed: DNS answer time (`dns_probe.py`), page load time, NAT throughput (iperf through the AP), lock wait times.
+- [ ] Heat and power: measure the current and the chip temperature (internal sensor). Try CPU 160 MHz or 80 MHz, Wi-Fi TX power, LED brightness, idle task wakeups. Keep the settings that do not reduce the speed.
+- [ ] Memory: free heap and the largest free block over 24 h, task stack high-water marks, PSRAM use. Remove leaks and fragmentation.
+- [ ] Stability: 24 h soak test with clients (uplink loss, upstream DNS down, roaming, OTA). Check watchdog resets and crash logs.
+- [ ] Security: panel auth, input checks on all forms and uploads, request size limits, CSRF on POST, OTA file check.
+- [ ] Flash wear: count NVS and LittleFS writes per day. Do not write when the value did not change.
+- [ ] UI consistency: every page against `docs/ui-rules.md`, empty states, error messages, phone screen width.
+- [ ] Tests: add native tests for pure code that has none. Add board checks to `dev.py check` for each new feature.
+
 ### Last. Polish before the final release (user decision: CI comes last)
 - [ ] `.github/workflows/build.yml` on push and PR: build, fail above 92 % flash, native tests, Python tests. `.clang-format` check, `pio check` (cppcheck) as a job that does not block.
 - [ ] Workflows: pin the actions by SHA, set `permissions` per job. Pin the pioarduino platform release in `platformio.ini` (not `stable`).
+- [ ] Last step: clean up all documentation. Check README, CHANGELOG, `docs/`, CLAUDE.md, code comments and the in-panel hints against the final code. Run the STE linter.
 
 ## Ideas / known gaps
 - `RuleList::add()`/`load()` mutate the live rule set in place under a chunked lock. `PresetLists` instead builds the new table off to the side and swaps it in under one short lock. Moving `RuleList` to the same pattern would remove the whole class of chunk-size/line-split bugs (found by `/simplify`, 2026-12-02).
