@@ -25,7 +25,7 @@ uint32_t ruleFreeHeap();                              // free internal heap in b
 
 class RuleCore {
 public:
-  // Rules live in internal RAM (~80 bytes each). Hard cap per list. A user add or import also stops
+  // Rules live in internal RAM (about 52 bytes each). Hard cap per list. A user add or import also stops
   // while free internal heap is below MIN_FREE_HEAP, so a huge paste or file cannot starve Wi-Fi/lwIP.
   // A load applies only the cap: the saved rules fitted RAM when the user added them.
   static constexpr size_t   MAX_RULES     = 5000;

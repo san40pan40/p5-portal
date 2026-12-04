@@ -58,7 +58,6 @@ void     requestCheck();  // wake the check task now
 bool        startScan();          // start an async scan (true if started or already running)
 bool        scanning();
 const Seen *seen(uint8_t &n);     // last scan: strongest first, one entry per BSSID, no hidden
-uint32_t    scanAt();             // millis() of the last finished scan (0 = never)
 
 int8_t   activeNet();     // index in settings.nets of the uplink in use / being tried, -1 = none
 int8_t   knownIndex(const char *ssid);   // index in settings.nets of a known network, -1 = unknown

@@ -8,6 +8,7 @@
 #include "anti_bypass.h"
 #include "log.h"
 #include "metrics.h"
+#include "rule_list.h"
 #include "version_gen.h"
 
 namespace Web {
@@ -16,15 +17,9 @@ static String kb(uint32_t used, uint32_t total) {
   return join(used / 1024, T(ST_OF), total / 1024, T(ST_KB));
 }
 
-// LittleFS computes its usage by walking every block — cache it for a minute
-static String fsUsage() {
-  static uint32_t at = 0;
-  static size_t used = 0, total = 0;
-  if (!total || millis() - at > 60000) {
-    at = millis();
-    used = LittleFS.usedBytes();
-    total = LittleFS.totalBytes();
-  }
+static String fsUsageText() {
+  size_t used, total;
+  fsUsage(used, total);
   return kb(used, total);
 }
 
@@ -151,7 +146,7 @@ static void handleRoot() {
   p += row(T(ST_MIN_FREE_RAM), join(ESP.getMinFreeHeap() / 1024, T(ST_KB)));
   p += row(T(ST_FREE_PSRAM), kb(ESP.getFreePsram(), ESP.getPsramSize()));
   p += row(T(ST_CHIP_TEMP), liveSpan("tc", chipTemp()));
-  p += row(T(ST_FLASH), fsUsage());
+  p += row(T(ST_FLASH), fsUsageText());
   p += row(T(ST_AP_MAC), WiFi.softAPmacAddress());
   p += row(T(ST_FIRMWARE), FW_VERSION " (" __DATE__ ")");
   // A crash restart is red and links to the log: the log starts with the last lines before it
@@ -183,14 +178,13 @@ static void handleApiStatus() {
   char j[800];
   snprintf(j, sizeof(j),
            "{\"hd\":[\"\",\"%s\"],\"ht\":\"%s\",\"cl\":\"%s\",\"in\":[\"%s\",\"%s\"],\"inl\":\"%s\",\"rs\":[\"%s\",\"%s\"],"
-           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"fallback\":%u,\"pdown\":%u,\"cache\":%u,\"chit\":%u,\"cmiss\":%u,\"stale\":%u,\"dstk\":%u,\"ram\":\"%s\",\"tc\":\"%s\",\"us\":[\"%s\",\"%s\"]}",
+           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"fallback\":%u,\"pdown\":%u,\"lk\":%u,\"dstk\":%u,\"ram\":\"%s\",\"tc\":\"%s\",\"us\":[\"%s\",\"%s\"]}",
            hc, ht, clients().c_str(), inetVal(inet, n.ms).c_str(), inetCls(inet),
            inetLabel(inet), rssiVal(sta, rssi).c_str(), rssiCls(sta, rssi), rssiLabel(sta, rssi).c_str(),
            fmtDur(Net::uptimeSec()).c_str(), (unsigned)dns.statTotal, (unsigned)dns.statBlocked, blockedLabel().c_str(),
            (unsigned)dns.statForwarded, (unsigned)dns.statFailed, (unsigned)dns.statLimited,
            (unsigned)dns.statSpoof, (unsigned)dns.statFallback, (unsigned)dns.primaryDown(),
-           (unsigned)dns.cacheEntries(), (unsigned)dns.statCacheHit, (unsigned)dns.statCacheMiss,
-           (unsigned)dns.statStale, (unsigned)dns.stackFree(), freeRam().c_str(), chipTemp().c_str(), us.c_str(), uc);
+           (unsigned)dns.statLockMiss, (unsigned)dns.stackFree(), freeRam().c_str(), chipTemp().c_str(), us.c_str(), uc);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", j);
 }

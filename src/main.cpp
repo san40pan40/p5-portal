@@ -114,10 +114,10 @@ void setup() {
   DnsLock::begin();                         // before the first list load
   dns.loadLists();
   PresetLists::begin();                     // downloaded blocklists (/bl), checked after the user's list
+  Devices::begin();                         // remembered devices, before DNS and the frame hook
   dns.begin(Config::AP_IP, Config::AP_MASK);
   AntiBypass::begin(Config::AP_IP);         // frame hook for AP clients
   Config::loadDns();
-  Devices::begin();                         // remembered devices
   LOGI("dns", "filter %s, rules: %u, DoH servers: %u, upstream %s",
                 dns.enabled() ? "on" : "off", (unsigned)dns.blocklist().size(),
                 (unsigned)dns.bypassList().size(), dns.upstream().toString().c_str());
@@ -133,7 +133,7 @@ void loop() {
   AntiBypass::loop();
   Devices::loop();                          // client list + IP to device, every 5 s
   Metrics::loop();                          // chart samples every 10 s
-  Log::loop();                              // hourly heap and stack marks
+  Log::loop();                              // heap and stack marks, every 6 h
   PresetLists::loop();                      // list downloads + swap (never during a DNS lookup)
   confirmImage();                           // a new OTA image: mark it valid after 60 s
   delay(1);                                 // yield the CPU to other tasks (Wi-Fi, netcheck)

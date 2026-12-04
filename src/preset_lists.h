@@ -33,7 +33,6 @@ struct Info {                     // snapshot for the web page
   State    state;
   bool     loading;               // the download runs
   uint8_t  progress;              // loading: 0..100
-  bool     active;                // the data is in PSRAM and blocks names (also while an update waits)
   const NetFetch::Status *err;    // the last attempt failed: why (the list tries again in an hour); nullptr = no error
 };
 

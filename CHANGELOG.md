@@ -23,6 +23,8 @@ The release workflow copies the section of a version into the notes of its GitHu
 - Static IP on the network in use: the form shows the address, mask and gateway from DHCP. Tick "Static IP" and save to keep them.
 
 ### Fixed
+- A manual scan while the board joins a network no longer shows a failed join ("left (8)") on the Status page.
+- Tx power Auto: with no client connected, the board uses full power, so a new device at the edge of the range can join.
 - A replace import or a list reload no longer shows the DNS filter an empty or partial list. The board builds the new list apart and swaps it in at once. A replace needs free memory for the old and the new list. When it does not fit, the old list stays and a message tells you.
 - An upload (firmware or rule list) stops after 60 s or when the file is too large. A slow client can no longer hold the web server.
 - The panel rejects a device access mode above 255, a device name over 96 bytes and a rule text over 16 KB.

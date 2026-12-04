@@ -84,12 +84,14 @@ inline Local localZone(const char *name, size_t n, size_t &zone) {
   return LOCAL_NONE;
 }
 
+inline constexpr char FIREFOX_CANARY[] = "use-application-dns.net";
+
 // Canary names that tell a client to use the system DNS: the Firefox DoH canary
 // and the iCloud Private Relay names. The filter answers them with NXDOMAIN.
 inline bool isCanary(const char *name, size_t n) {
   struct Canary { const char *s; uint8_t len; };
   static const Canary C[] = {
-    {"use-application-dns.net", sizeof("use-application-dns.net") - 1},
+    {FIREFOX_CANARY, sizeof(FIREFOX_CANARY) - 1},
     {"mask.icloud.com", sizeof("mask.icloud.com") - 1},
     {"mask-h2.icloud.com", sizeof("mask-h2.icloud.com") - 1},
   };

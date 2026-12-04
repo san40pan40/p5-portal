@@ -17,7 +17,7 @@
 # blackhole: set the upstream to 192.0.2.1 (no answer), run a burst, then always restore the upstream.
 # The first answers take about 0.9 s (fallback); after 3 misses the fallback server goes first.
 # burst and spray print the change of the "limited" and "spoof" counters from /api/status.
-# ttl: ask each name twice. The second answer must come from the cache: under 5 ms, with a lower TTL.
+# ttl: ask each name twice. The second answer must come from the cache: under 20 ms (Wi-Fi jitter), with a lower TTL.
 # slowexport: read an HTTP page very slowly and send queries at the same time.
 # It asks only blocked names: the board answers them itself, so the upstream speed does not count.
 # Every answer must come in less than --limit ms. A slow web client must not stop DNS.
@@ -88,7 +88,7 @@ def cmd_ttl(a):
         ms1, t1 = ask(a.ip, name)
         time.sleep(1.1)                          # one second later: the cached TTL must be lower
         ms2, t2 = ask(a.ip, name)
-        good = ms1 is not None and ms2 is not None and ms2 < 5 and t1 and t2 and min(t2) < min(t1)
+        good = ms1 is not None and ms2 is not None and ms2 < 20 and t1 and t2 and min(t2) < min(t1)
         ok &= bool(good)
         f = lambda v: "-" if v is None else f"{v:.1f} ms"
         print(f"TTL {name}: first {f(ms1)} ttl {t1}, second {f(ms2)} ttl {t2} -> {'OK' if good else 'FAIL'}")

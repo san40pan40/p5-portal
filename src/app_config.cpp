@@ -245,15 +245,6 @@ void save() {
     LOGW("cfg", "network list is read-only (newer format) — not saved");
   } else {
     saveNets(s);
-    // Mirror the first network into the legacy keys, so an older firmware still connects
-    const KnownNet &n0 = s.nets[0];
-    const bool any = s.netCount > 0;
-    prefs.putString(K_STA_SSID, any ? n0.ssid : String());
-    prefs.putString(K_STA_PASS, any ? n0.pass : String());
-    prefs.putBool(K_ST_ON, any && n0.st.on);
-    prefs.putString(K_ST_IP, any && n0.st.on ? n0.st.ip.toString() : String());
-    prefs.putString(K_ST_MASK, any && n0.st.on ? n0.st.mask.toString() : String("255.255.255.0"));
-    prefs.putString(K_ST_GW, any && n0.st.on ? n0.st.gw.toString() : String());
   }
   prefs.putBool(K_WEB_AUTH, s.webAuth);
   prefs.putString(K_WEB_USER, s.webUser);

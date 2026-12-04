@@ -32,7 +32,6 @@ struct DnsLogEntry {
   char       domain[64];   // truncated if longer
   char       rule[64];     // matching rule ("" = allowed), truncated if longer
   RuleSource src;
-  uint8_t    list;      // Preset: index in PresetLists
   IPAddress  client;    // who asked
   uint32_t   ms;        // millis() of the query
 };
@@ -40,7 +39,6 @@ struct DnsLogEntry {
 class DnsFilter {
 public:
   static IPAddress defaultUpstream() { return IPAddress(1, 1, 1, 1); }   // Cloudflare
-  static const std::string &firefoxCanary();     // use-application-dns.net
 
   DnsFilter();
   // AP address + mask, so the upstream can't be us. Starts the DNS task: call after loadLists().
@@ -209,7 +207,7 @@ private:
   void sendHeaderOnly(IPAddress ip, uint16_t port, uint8_t rcode);
   void forward(int len, const Ask &a);
   Pending *findPending(uint16_t id);
-  void addLog(const char *domain, const char *rule, RuleSource src, IPAddress ip, uint8_t list);
+  void addLog(const char *domain, const char *rule, RuleSource src, IPAddress ip);
 
   // Only the DNS task uses the sockets, _buf, _pend and _key
   int       _fdSrv = -1;                          // client socket (port 53, all interfaces)

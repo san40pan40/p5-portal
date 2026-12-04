@@ -279,7 +279,7 @@ uint32_t setEnabled(bool on) {
 Info info() {
   const bool a = s_hs;
   return {s_meta.name, s_meta.license, s_meta.homepage, s_meta.updated, a ? s_count : s_meta.count,
-          a ? s_bytes : s_meta.bytes, s_state, s_run == RUN_FILE, s_job.progress, a,
+          a ? s_bytes : s_meta.bytes, s_state, s_run == RUN_FILE, s_job.progress,
           s_err.state == NetFetch::FAILED ? &s_err : nullptr};
 }
 

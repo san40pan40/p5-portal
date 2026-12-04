@@ -196,7 +196,7 @@ bool kick(const uint8_t *mac) {
 
 // Only addresses in the AP subnet map to a device
 static int slotForIp(uint32_t ip) {
-  if (!ip || (ip & 0x00FFFFFF) != ((uint32_t)Config::AP_IP & 0x00FFFFFF)) return -1;
+  if (!Config::apHost(ip)) return -1;
   for (uint8_t i = 0; i < s_cliN; i++) {
     if (s_cli[i].ip != ip) continue;
     return findKnown(s_cli[i].mac);
@@ -233,7 +233,7 @@ uint8_t modeForMac(const uint8_t *mac, uint32_t *ip) {
 }
 
 uint8_t modeForIp(uint32_t ip) {
-  if (!ip || (ip & 0x00FFFFFF) != ((uint32_t)Config::AP_IP & 0x00FFFFFF)) return 0;
+  if (!Config::apHost(ip)) return 0;
   return s_ipMode[ip >> 24].load(std::memory_order_relaxed);
 }
 

@@ -156,17 +156,26 @@ bool RuleList::save() {
 }
 
 // ================================================================ shared LittleFS helpers
-static size_t s_fsFree;
+static size_t s_fsUsed, s_fsTotal;
 static volatile bool s_fsStale = true;           // the NetFetch task also sets it
 
 void fsChanged() { s_fsStale = true; }
 
-size_t fsFree() {
+// One cache for the free-space check and the Status page
+void fsUsage(size_t &used, size_t &total) {
   if (s_fsStale) {
     s_fsStale = false;
-    s_fsFree = LittleFS.totalBytes() - LittleFS.usedBytes();
+    s_fsUsed = LittleFS.usedBytes();
+    s_fsTotal = LittleFS.totalBytes();
   }
-  return s_fsFree;
+  used = s_fsUsed;
+  total = s_fsTotal;
+}
+
+size_t fsFree() {
+  size_t u, t;
+  fsUsage(u, t);
+  return t - u;
 }
 
 bool fsReplace(const char *tmp, const char *dst) {

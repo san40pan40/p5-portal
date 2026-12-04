@@ -46,6 +46,6 @@ bool          kick(const uint8_t *mac);                   // deauth only: the cl
 const char *nameForIp(uint32_t ip);                       // name of a remembered device, or nullptr
 bool        isNewIp(uint32_t ip);                         // a connected client with no record
 uint8_t     modeForIp(uint32_t ip);
-uint8_t     modeForMac(const uint8_t *mac, uint32_t *ip); // lock-free, for the Wi-Fi RX hook; unknown MAC = 1; ip = lease or 0                       // lock-free, 0 for unknown IPs
+uint8_t     modeForMac(const uint8_t *mac, uint32_t *ip); // lock-free, for the Wi-Fi RX hook; unknown MAC = 1; ip = lease or 0
 
 }  // namespace Devices

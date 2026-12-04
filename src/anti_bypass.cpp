@@ -1,6 +1,7 @@
 #include "anti_bypass.h"
 #include "ring.h"
 #include "devices.h"
+#include "app_config.h"
 #include <WiFi.h>
 #include <esp_netif.h>
 #include <esp_private/wifi.h>   // esp_wifi_internal_reg_rxcb, esp_wifi_internal_free_rx_buffer
@@ -58,7 +59,7 @@ static bool deviceDrop(const uint8_t *b, uint16_t len) {
   if (!lease) mode = Devices::NO_INTERNET;
   if (mode == Devices::NO_INTERNET) {
     if (dst == s_apIp || dst == 0xFFFFFFFFu) return false;
-    return !((dst >> 24) == 0xFF && (dst & 0x00FFFFFF) == (s_apIp & 0x00FFFFFF));   // subnet broadcast
+    return !((dst >> 24) == 0xFF && Config::sameNet24(dst, s_apIp));   // subnet broadcast
   }
   const int ihl = (ip[0] & 0x0F) * 4;
   if (ihl < 20 || 14 + ihl + 4 > len || (ip[6] & 0x1F) || ip[7]) return false;

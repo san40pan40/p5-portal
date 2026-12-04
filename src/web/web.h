@@ -114,7 +114,7 @@ String      macStr(const uint8_t *m);
 // Rule list table: search (?q=), pages of 20 (?p=), a ghost "✕" (delete) button per rule.
 // pre = prefix of the two query names, so two lists can be on one page. The card needs id=<pre>list.
 // Streamed: sends p in chunks (flushPage) while the rows are built.
-void ruleTable(String &p, const RuleList &l, const char *page, const char *delAction, const char *pre = "");
+void ruleTable(String &p, const RuleList &l, const char *page, const char *delAction, const char *pre = "", const char *emptyText = nullptr);
 // Filter row and pager of the browser-side logs (DNS log, event log): see lgf() in app.js
 String logFilter(const String &extra);
 String jsPager();

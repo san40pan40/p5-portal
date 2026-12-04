@@ -2,6 +2,7 @@
 #include "web.h"
 #include "app_config.h"
 #include "anti_bypass.h"
+#include "dns_wire.h"
 
 namespace Web {
 
@@ -53,7 +54,7 @@ static void handleGuard() {
   cat(p, card(join(T(GD_SERVERS), " (", bl.size(), ")").c_str(), " id=list"),
       "<form method=POST action='/bypass/add'><div class=row><input name=domains aria-label='", T(GD_SERVERS), "' placeholder='dns.example.com'>"
       "<button>", T(ADD), "</button></div></form><p class=hint>", T(GD_RULES_HINT), "<br><code>",
-      DnsFilter::firefoxCanary().c_str(), "</code>", T(GD_CANARY_HINT), "</p>");
+      DnsWire::FIREFOX_CANARY, "</code>", T(GD_CANARY_HINT), "</p>");
   ruleTable(p, bl, "/bypass", "/bypass/del");
   // Restore defaults is rare and destructive: inside the Export / import block
   cat(p, ruleIo("/bypass", join("<div class=actions>", postBtn("/bypass/reset", T(GD_RESET_LIST), "r s", nullptr, "", T(GD_RESET_CONFIRM)),

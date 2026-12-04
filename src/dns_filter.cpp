@@ -79,12 +79,6 @@ static inline bool every(uint32_t &last, uint32_t now, uint32_t ms) {
   return true;
 }
 
-// Built on first use (safe regardless of global initialisation order)
-const std::string &DnsFilter::firefoxCanary() {
-  static const std::string s("use-application-dns.net");
-  return s;
-}
-
 DnsFilter::DnsFilter()
   : _block("/blocklist.txt", DEFAULT_BLOCKLIST, std::size(DEFAULT_BLOCKLIST)),
     _bypass("/doh.txt", DEFAULT_BYPASS, std::size(DEFAULT_BYPASS)),
@@ -467,7 +461,7 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   // Local names get a local answer, with the filter on or off: they must not go to the Internet
   size_t zone;
   if (DnsWire::Local loc = DnsWire::localZone(name, n, zone)) {
-    addLog(name, nullptr, RuleSource::None, ip, 0);
+    addLog(name, nullptr, RuleSource::None, ip);
     Metrics::dnsQuery((uint32_t)ip, nullptr);
     return sendReply(qEnd, qtype, ip, port, loc == DnsWire::LOCAL_NXDOMAIN ? RC_NXDOMAIN : RC_OK, opt,
                      (int)zone, loc == DnsWire::LOCAL_LOOPBACK ? ADDR_LOOP : ADDR_NONE);
@@ -485,7 +479,7 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
       deny = !_allow.match(name, n, _key);
     }
     if (deny) {
-      addLog(name, dmode == Devices::NO_INTERNET ? "no internet" : "allowed only", RuleSource::Device, ip, 0);
+      addLog(name, dmode == Devices::NO_INTERNET ? "no internet" : "allowed only", RuleSource::Device, ip);
       Metrics::dnsQuery((uint32_t)ip, name);
       statBlocked++;
       return sendReply(qEnd, qtype, ip, port, RC_OK, opt, -1, ADDR_SINK);
@@ -495,7 +489,7 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   // It has its own switch: it works with the filter off or paused. It comes before the cache.
   if (_safe && qclass == DNS_RRCLASS_IN) {
     if (const uint32_t sa = DnsWire::safeSearchAddr(name, n)) {
-      addLog(name, nullptr, RuleSource::None, ip, 0);
+      addLog(name, nullptr, RuleSource::None, ip);
       Metrics::dnsQuery((uint32_t)ip, nullptr);
       return sendReply(qEnd, qtype, ip, port, RC_OK, opt, -1, qtype == DNS_RRTYPE_A ? ADDR_SINK : ADDR_NONE, nullptr, sa);
     }
@@ -551,7 +545,7 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
 #ifdef P5_PROFILE
   PresetLists::profileLog();                     // outside the lock: no LOG under DnsLock
 #endif
-  addLog(name, ruleTxt, src, ip, list < 0 ? 0 : list);
+  addLog(name, ruleTxt, src, ip);
   Metrics::dnsQuery((uint32_t)ip, ruleTxt ? name : nullptr);
 
   if (ruleTxt) {
@@ -912,12 +906,11 @@ void DnsFilter::cacheSweep(uint32_t now) {
 
 // ================================================================ log
 // The entry is filled outside the mux; only the copy into the ring runs inside it
-void DnsFilter::addLog(const char *domain, const char *rule, RuleSource src, IPAddress ip, uint8_t list) {
+void DnsFilter::addLog(const char *domain, const char *rule, RuleSource src, IPAddress ip) {
   DnsLogEntry e;
   strlcpy(e.domain, domain, sizeof(e.domain));
   strlcpy(e.rule, rule ? rule : "", sizeof(e.rule));
   e.src    = src;
-  e.list   = list;
   e.client = ip;
   e.ms     = millis();
   portENTER_CRITICAL(&_logMux);

@@ -450,7 +450,7 @@ String blockedLabel() {
 }
 
 // Rule list table (declared in web.h). pre = prefix of the query names (pre "a": ?aq= and ?ap=).
-void ruleTable(String &p, const RuleList &l, const char *page, const char *delAction, const char *pre) {
+void ruleTable(String &p, const RuleList &l, const char *page, const char *delAction, const char *pre, const char *emptyText) {
   const size_t PER = 20;
   const String kq = String(pre) + "q", kp = String(pre) + "p", anchor = String("#") + pre + "list";
   String q = server.arg(kq);
@@ -471,7 +471,7 @@ void ruleTable(String &p, const RuleList &l, const char *page, const char *delAc
         T(DELETE), "'>&#10005;</button></form></td></tr>");
     flushPage(p, 1000);
   }
-  if (rules.empty()) cat(p, "<tr><td class=mut>", q.length() ? T(LIST_NOTHING_FOUND) : T(LIST_EMPTY), "</td></tr>");
+  if (rules.empty()) cat(p, "<tr><td class=mut>", q.length() ? T(LIST_NOTHING_FOUND) : emptyText ? emptyText : T(LIST_EMPTY), "</td></tr>");
   p += "</table></div>";
   // Pager below the list: Previous and Next are always there (disabled at the ends)
   if (pages > 1) {

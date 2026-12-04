@@ -52,7 +52,6 @@ static uint32_t s_pendingAt  = 0;
 
 static Seen     s_seen[MAX_SEEN];
 static uint8_t  s_seenN      = 0;
-static uint32_t s_scanAt     = 0;
 static bool     s_scanning   = false;
 
 // ---- Internet check result. Written only by checkTask; the three fields change together ----
@@ -66,7 +65,6 @@ uint32_t staSince()     { return s_staSince; }
 uint32_t staDrops()     { return s_staDrops; }
 int8_t   activeNet()    { return s_active; }
 bool     scanning()     { return s_scanning; }
-uint32_t scanAt()       { return s_scanAt; }
 const Seen *seen(uint8_t &n) { n = s_seenN; return s_seen; }
 
 Check lastCheck() {
@@ -138,7 +136,9 @@ static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
         s_staDrops = s_staDrops + 1;
         LOGW("net", "uplink lost, reason %u (%s)", (unsigned)r, reasonText(r));
       }
-    } else if (!s_planned && s_active >= 0) {      // a join that did not work
+    } else if (s_planned) {                        // our own stop of a join (scan start)
+      s_planned = false;
+    } else if (s_active >= 0) {                    // a join that did not work
       // Log only when the SSID or the reason changes, so retries do not fill the log
       bool changed = r != s_failReason || strcmp(s_failSsid, s_activeSsid);
       strlcpy(s_failSsid, s_activeSsid, sizeof(s_failSsid));
@@ -304,8 +304,10 @@ bool startScan() {
   if (s_scanning) return true;
   // A connect attempt in progress blocks scanning: stop it (not a drop — we are not
   // connected). The finished scan picks a network again.
-  if (!s_staConnected && settings.netCount && (WiFi.getMode() & WIFI_MODE_STA))
+  if (!s_staConnected && settings.netCount && (WiFi.getMode() & WIFI_MODE_STA)) {
+    s_planned = true;                               // the event handler ignores this one disconnect
     WiFi.disconnect(false, false, 0);
+  }
   if (WiFi.scanNetworks(true, false, false, SCAN_CH_MS) == WIFI_SCAN_RUNNING) {
     s_scanning = true;
     return true;
@@ -363,8 +365,9 @@ void applyTxPower() {
   LOGI("net", "tx power mode %u, %d.%02d dBm", settings.txPower, txPowerQ() / 4, txPowerQ() % 4 * 25);
 }
 
-// Auto: weakest AP client and the uplink signal. No clients: the uplink only. No uplink: the
-// clients only. Neither: maximum.
+// Auto: weakest AP client and the uplink signal. No AP clients: maximum power, so a new device
+// at the edge of the range can join (a device that is not connected is invisible here). With
+// clients: step down only when all signals are strong. A weak client or uplink: maximum at once.
 static void txTick() {
   static uint32_t last = 0;
   if (millis() - last < TXP_MS) return;
@@ -376,7 +379,7 @@ static void txTick() {
       for (int i = 0; i < l.num; i++)
         if (l.sta[i].rssi < 0 && (cli == 0 || l.sta[i].rssi < cli)) cli = l.sta[i].rssi;
     uint8_t lv = s_txLevel;
-    if (!cli && !up) lv = 0;
+    if (!cli) lv = 0;
     else if ((cli && cli < -67) || (up && up < -70)) lv = 0;
     else if ((!cli || cli > -55) && (!up || up > -60) && lv < 2) lv++;
     if (lv != s_txLevel) {
@@ -471,7 +474,6 @@ void loop() {
     s_scanning = false;
     if (n >= 0) {
       collectScan(n);
-      s_scanAt = millis();
     }
     WiFi.scanDelete();
     if (settings.netCount) {

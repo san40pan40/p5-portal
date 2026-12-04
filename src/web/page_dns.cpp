@@ -241,7 +241,7 @@ static void handleDns() {
   title = "";
   cat(title, T(DNS_PALLOW), " (", dns.presetAllow().size(), ")");
   cat(p, card(title.c_str(), " id=alist"), "<p class=hint>", T(DNS_PALLOW_HINT), "</p>");
-  ruleTable(p, dns.presetAllow(), "/dns", "/dns/pdel", "a");
+  ruleTable(p, dns.presetAllow(), "/dns", "/dns/pdel", "a", T(LIST_EMPTY_PALLOW));
   cat(p, ruleIo("/dns/pa"), "</section>");
   endPage(p);
 }

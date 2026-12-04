@@ -1,7 +1,7 @@
 #pragma once
 /*
  * RuleList — a list of domain-blocking rules stored in a file on LittleFS.
- * Used twice: the blocklist (/blocklist.txt) and the DoH/DoT server list (/doh.txt).
+ * Used for 4 lists: the blocklist, the DoH/DoT server list, the allowlist and the preset allowlist.
  * The rule set itself (types, parsing, matching) is in rule_core.h.
  * The DNS path reads the rule set under DnsLock. All writes run on loopTask: each write takes
  * DnsLock::Write only around the RAM change, never around a file access.
@@ -55,4 +55,5 @@ private:
 // Shared LittleFS helpers (all modules that write files use them)
 bool   fsReplace(const char *tmp, const char *dst);   // delete dst, rename tmp to dst; false = rename failed
 size_t fsFree();                                      // free bytes; cached, recalculated after fsChanged()
+void   fsUsage(size_t &used, size_t &total);                // same cache as fsFree()
 void   fsChanged();                                   // call after a file write or delete

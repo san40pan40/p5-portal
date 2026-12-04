@@ -375,6 +375,7 @@ def cmd_check():
     if not isinstance(j, dict) or not j.get("up"):
         out("FAIL /api/status: no JSON")
         bad += 1
+    lk = j.get("lk") if isinstance(j, dict) else None
     # Chart history API: both sets are valid JSON with the interval key
     for s in ("sys", "dns"):
         h = get_json(f"/api/hist?set={s}")
@@ -409,7 +410,7 @@ def cmd_check():
         bad += 1
     if bad:
         sys.exit(1)
-    out(f"CHECK OK ({len(PAGES) + 1} pages 200, api + hist + log, gzip css, DNS blocks + resolves, pause, SafeSearch, allowlist)")
+    out(f"CHECK OK ({len(PAGES) + 1} pages 200, api + hist + log, gzip css, DNS blocks + resolves, pause, SafeSearch, allowlist" + (f", lock waits {lk}" if lk is not None else "") + ")")
 
 
 def cmd_usb(port, dry_run):
