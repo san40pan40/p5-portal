@@ -11,7 +11,7 @@ Work in batches. One batch = one coder run (or a few, in order), one review, one
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7. The next release comes after the final polish.
 
-Status on 2026-12-04: Batches 8 and 9 complete. Flash is at 92.0 %. Next: **Batch 10**.
+Status on 2026-12-04: Batch 10 is in progress. Flash is at 89.6 %. Next: the review fixes, then the heat test, then the board tests with the user.
 
 ### Batch 8. Devices and per-device access — done 2026-12-04
 Not tested with a phone on the AP yet. Manual test (the user, a phone on the AP):
@@ -27,20 +27,29 @@ No v0.5.0 (user decision, 2026-12-04): release once after Batch 10 and the final
 ### Batch 10. Full audit after all features (user decision, 2026-12-04)
 Do it after Batch 9. Look at each feature again, write the findings to a list, then fix the real problems.
 Use p5-architect for the analysis and p5-coder for the fixes. Measure before and after each change.
-- [ ] Feature review: for each page and module, check the design against its use. Find bugs, edge cases and dead code.
+- [x] Feature review: architect audit done, all findings fixed (`fa3ca70`, `a69d9e0`).
 - [x] Code size step 1: sscanf removed (`parse_min.h`), −15.9 KB, now 91.0 %. A bit-bang LED driver saved nothing (the core keeps RMT linked), reverted.
 - Decision (2026-12-04, the user left it to Claude): no `custom_sdkconfig` (core rebuild). It saves 65–100 KB, but slows every build and the CI. The project has all its features, so 91 % is sufficient.
 - [x] Code size step 2: page handlers with `cat`/`join` (−8.3 KB), Basic auth only (−11.4 KB). Now 89.8 %.
-- [ ] Refactoring: shared helpers, long functions, module borders, globals. No behavior changes in this step.
+- [x] Refactoring: `cat`/`join`, `saveProblem`, `logFilter`/`jsPager`, one AP-subnet helper, one LittleFS usage cache, dead code removed.
 - [x] Rule list swap: a replace import and a reload build apart and swap under one lock. Rules use internal RAM (about 52 B each). Rules in PSRAM: only if a user needs more than about 1500 rules.
-- [ ] Speed: DNS answer time (`dns_probe.py`), page load time, NAT throughput (iperf through the AP), lock wait times.
-- [ ] Heat and power: measure the current and the chip temperature (internal sensor). Try CPU 160 MHz or 80 MHz, Wi-Fi TX power, LED brightness, idle task wakeups. Keep the settings that do not reduce the speed.
-- [ ] Memory: free heap and the largest free block over 24 h, task stack high-water marks, PSRAM use. Remove leaks and fragmentation. If internal RAM is low, move the user rule lists to PSRAM.
+- [x] Speed: DNS p50 6 ms, p99 111 ms at 50 queries/s. Pages 67–96 ms, `/dns` 263 ms (26 KB). Lock waits 0. NAT throughput with iperf through the AP: not measured (needs a laptop on the AP).
+- [ ] Heat and power: idle chip temperature is 68 °C at 5 % CPU, with no clients. A 60 s DNS burst adds only 2 °C, so the radio makes the heat, not the CPU.
+  Next: measure the idle temperature for 4 setups (HEAD, CPU 80 MHz, HT20, both), 10 min each. Use the median of the last 5 min. The user stopped the first run on 2026-12-04.
+  Add a "Power mode" setting (Performance / Auto / Eco) only if a setup gives at least 5 °C less without a speed loss.
+  Optional (user): the board surface temperature (IR thermometer) and the current (USB meter).
+- [ ] Memory: at 60 s after boot: heap 209 KB free (minimum 136 KB), largest block 108 KB, PSRAM 1.2 MB free. Stack left: loop 4.5 KB, dns 3.1 KB, netcheck 1.9 KB. Next: read the 6 h log line after 24 h and compare.
+- [ ] Review fixes from the Batch 10 review (2026-12-04). The checks need the board:
+  - `app_network.cpp:307-309`, `:325`: `startScan()` and `reselect` set `s_planned` also when no join runs. Set it only while a join runs. Clear it on the scan-done path before `pickAndConnect`.
+  - `web.h:38`, `web.cpp:190`: the 256 KB upload cap stops large hosts files. In `RuleImport`, allow a large size and stop `data()` after `limitHit()`, as before.
+  - `rule_list.cpp:79-86`: a replace import that does not fit next to the old list ends in `IMP_NOMEM`. Fall back to the old in-place replace.
+  - `app_board.cpp:30`: `millis() > LED_DARK_AFTER` wraps after 49.7 days. Use a latch.
+  - `net_fetch.cpp:167-171`: call `fsChanged()` after `LittleFS.remove` on the E_SPACE path.
 - [ ] Stability: 24 h soak test with clients (uplink loss, upstream DNS down, roaming, OTA). Check watchdog resets and crash logs. Test serve-stale: disconnect the home router from the internet.
 - [x] Security: upload time and size limits, server-side field checks, Basic auth only. CSRF check and login rate limit were already there.
 - [x] Flash wear: NVS skips equal values. One rule change rewrites one LittleFS file. This is one write per click, so no debounce.
-- [ ] UI consistency: every page against `docs/ui-rules.md`, empty states, error messages, phone screen width.
-- [ ] Tests: add native tests for pure code that has none. Add board checks to `dev.py check` for each new feature. `dns_probe.py blackhole`: use a larger name pool, because the cache absorbs the small list in 1–2 s.
+- [x] UI consistency: all pages against `docs/ui-rules.md` (`fa3ca70`). Still to do: look at each page on a phone (360 px).
+- [x] Tests: native tests for `parse_min.h` and the rule swap. `dev.py check` tests pause, SafeSearch and the allowlist, and shows lock waits. `dns_probe.py blackhole` uses random names.
 
 ### Last. Polish before the final release (user decision: CI comes last)
 - [ ] `.github/workflows/build.yml` on push and PR: build, fail above 92 % flash, native tests, Python tests. `.clang-format` check, `pio check` (cppcheck) as a job that does not block.
