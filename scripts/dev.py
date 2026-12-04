@@ -5,13 +5,15 @@
 # ///
 # Builds the firmware, sends it to the board over Wi-Fi (OTA) and does a smoke test.
 # The script prints only the important lines, so the logs stay short.
-#   uv run scripts/dev.py [all|build|ota|check|usb|size|log|test|next] [--ip 192.168.50.62] [--pass <panel password>] [--user admin]
+#   uv run scripts/dev.py [all|build|ota|check|usb|size|log|test|next] [--ip <board address>] [--pass <panel password>] [--user admin]
 # "all" is the default. It does build, then ota, then check.
 # "test" runs the Python tests and the native C++ tests and prints only the summary and the failures.
 # "next" prints only the first TODO.md section that has an open item.
 # "log" prints the last 40 lines of the event log (--tail N, 0 = all): -f follows the new lines,
 # --decode decodes crash addresses.
 # The panel password comes from --pass or from the environment variable P5_PASS.
+# The board address comes from --ip, from the environment variable P5_IP, or from a search:
+# the script tries the last found address, then all hosts of the local /24 network.
 # Exit code 1: a step failed.
 import argparse
 import base64
@@ -33,6 +35,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, ".pio", "build", "esp32-s3-zero", "firmware.bin")
 ELF = os.path.join(ROOT, ".pio", "build", "esp32-s3-zero", "firmware.elf")
 FLASH_LAST = os.path.join(ROOT, ".pio", "flash_last.txt")
+BOARD_LAST = os.path.join(ROOT, ".pio", "board_ip.txt")   # the last found board address
 TODO = os.path.join(ROOT, "TODO.md")
 PAGES = ("/", "/dns", "/bypass", "/config", "/log", "/app.js")   # /style.css: see the gzip check
 
@@ -499,12 +502,66 @@ def cmd_size(top, include_ram):
     out("TOTAL " + "  ".join(f"{k} {v / 1024:.1f} KB" for k, v in totals.items()))
 
 
-DEFAULT_IP = os.environ.get("P5_IP", "192.168.50.62")
+# ---------------------------------------------------------------- board address
+def is_board(host, timeout=2):
+    """True if host serves the P5 Portal panel (open, or behind its Basic auth realm).
+    The scan sends many ARP requests at once, so a short time limit can miss the board."""
+    code, h, body = request("/", timeout=timeout, ip=host, auth="")
+    return (code == 200 and b"P5 Portal" in body) or \
+        (code == 401 and "P5 Portal" in (h.get("WWW-Authenticate") or ""))
+
+
+def local_ip():
+    """The IPv4 address of the interface with the default route. No packet is sent."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+        except OSError:
+            return ""
+
+
+def find_board(given=""):
+    """Returns the board address: --ip or P5_IP as given, else the last found one, else a /24 scan."""
+    if given:
+        return given
+    last = ""
+    if os.path.isfile(BOARD_LAST):
+        with open(BOARD_LAST, encoding="utf-8") as f:
+            last = f.read().strip()
+    if last and is_board(last):
+        return last
+    me = local_ip()
+    if not me:
+        fail("no network: give the board address with --ip")
+    net = me.rsplit(".", 1)[0]
+    out(f"searching for the board in {net}.0/24 ...")
+    from concurrent.futures import ThreadPoolExecutor
+    hosts = [f"{net}.{i}" for i in range(1, 255) if f"{net}.{i}" != me]
+    def port80(h):   # the TCP stack answers even when the single-thread web server is busy
+        try:
+            socket.create_connection((h, 80), timeout=1.5).close()
+            return True
+        except OSError:
+            return False
+    with ThreadPoolExecutor(64) as ex:
+        web = [h for h, ok in zip(hosts, ex.map(port80, hosts)) if ok]
+    found = [h for h in web if is_board(h, 4) or is_board(h, 4)]   # one retry for a busy board
+    if not found:
+        fail(f"no board found in {net}.0/24: give its address with --ip")
+    if len(found) > 1:
+        out(f"several boards: {', '.join(found)}. Using {found[0]} (select one with --ip)")
+    os.makedirs(os.path.dirname(BOARD_LAST), exist_ok=True)
+    with open(BOARD_LAST, "w", encoding="utf-8") as f:
+        f.write(found[0])
+    out(f"board at {found[0]}")
+    return found[0]
 
 
 def add_board_args(ap):
     """The board address and panel login options. dns_probe.py uses them too."""
-    ap.add_argument("--ip", default=DEFAULT_IP, help=f"board address (default {DEFAULT_IP}, env P5_IP)")
+    ap.add_argument("--ip", default=os.environ.get("P5_IP", ""),
+                    help="board address (default: env P5_IP, else the last found one, else a search)")
     ap.add_argument("--pass", dest="password", default=os.environ.get("P5_PASS", ""),
                     help="panel password (default: env P5_PASS)")
     ap.add_argument("--user", default="admin", help="panel login, used with --pass (default admin)")
@@ -537,8 +594,9 @@ def main():
     ap.add_argument("--port", default="", help="usb: serial port (default: auto)")
     ap.add_argument("--dry-run", action="store_true", help="usb: print the pio command, do not run it")
     a = ap.parse_args()
-    ip = a.ip
     auth = basic_auth(a.user, a.password)
+    if a.cmd in ("all", "ota", "check", "log"):
+        ip = find_board(a.ip)
     cmds[a.cmd](a)
 
 

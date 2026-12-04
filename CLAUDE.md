@@ -58,7 +58,7 @@ python3 scripts/dev.py next       # print only the next open TODO.md section
 ```
 `build` also prints `FLASH DELTA` against the last build: use it, do not run `size` for each step.
 Run tests with `dev.py test`, not with `unittest` or `pio test` directly (their output is long).
-Board on the home LAN: `192.168.50.62` (override `--ip`). Panel password via `--pass` or env `P5_PASS` (none now).
+Board address: no default, it changes between networks. `dev.py` finds the board on the local /24 (last found address first), or use `--ip` / env `P5_IP`. Panel password via `--pass` or env `P5_PASS` (none now).
 pio: `~/.platformio/penv/bin/pio` (not on PATH, `dev.py` finds it). Flash use ≈ 91% of the 1.5 MB app partition — ask the user above 92%.
 
 ## Code map (`src/`, ~4.5k lines)

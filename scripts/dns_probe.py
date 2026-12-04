@@ -4,7 +4,7 @@
 # dependencies = []
 # ///
 # DNS load probes for the board. Stdlib only; works on Windows and macOS.
-#   uv run scripts/dns_probe.py burst      [--ip 192.168.50.62] [--count 200] [--rate 40] [--local] [--at-once]
+#   uv run scripts/dns_probe.py burst      [--ip <board address>] [--count 200] [--rate 40] [--local] [--at-once]
 #   uv run scripts/dns_probe.py slowexport [--ip ...] [--rate 20] [--path /dns/export] [--kbps 1]
 #   uv run scripts/dns_probe.py spray      [--ip ...] [--rounds 1] [--pps 3000]
 #   uv run scripts/dns_probe.py blackhole  [--ip ...] [--count 60] [--rate 10]
@@ -351,6 +351,7 @@ def parse_args(argv=None):
     if a.rate <= 0 or a.count <= 0:
         ap.error("--rate and --count must be above 0")
     a.auth = dev.basic_auth(a.user, a.password)
+    a.ip = dev.find_board(a.ip)
     return a
 
 

@@ -102,7 +102,7 @@ The script `scripts/dev.py` builds, installs and tests the firmware. It operates
 | `size` | Show the 30 largest symbols of the firmware |
 | `log` | Show the log of the board (`-f` follows new lines, `--decode` shows the source lines of a crash) |
 
-The script uses the board IP `192.168.50.62`. To use a different IP, add `--ip <address>`.
+The script finds the board in your local network. It tries the last found address first. To set the address, add `--ip <address>` or set `P5_IP`.
 
 `scripts/dns_probe.py` tests the board with DNS queries: a burst, forged replies, a dead upstream, or a repeated query for the cache. Run `python scripts/dns_probe.py --help`.
 
