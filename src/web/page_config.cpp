@@ -10,6 +10,7 @@
 #include "net_fetch.h"
 #include "preset_lists.h"
 #include "version_gen.h"
+#include "parse_min.h"
 
 using Config::settings;
 
@@ -150,10 +151,10 @@ static void netsCard(String &b) {
 // Leading "v1.2.3" of a version as major * 1000000 + minor * 1000 + patch (the same as FW_VER_NUM);
 // a suffix ("-dirty", "-3-gabc") is ignored. 0 for anything without a tag ("4dc7444", "dev").
 static uint32_t parseVer(const char *v) {
-  unsigned n[3];
-  int used = 0;
+  uint32_t n[3];
   if (*v == 'v' || *v == 'V') v++;
-  if (!isdigit((unsigned char)*v) || sscanf(v, "%u.%u.%u%n", &n[0], &n[1], &n[2], &used) != 3) return 0;
+  const int used = ParseMin::ver3(v, n);
+  if (!used) return 0;
   if (v[used] && v[used] != '-' && v[used] != '+') return 0;
   return n[0] * 1000000 + n[1] * 1000 + n[2];
 }

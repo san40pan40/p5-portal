@@ -5,6 +5,7 @@
 #include <WiFi.h>
 #include "app_config.h"
 #include "log.h"
+#include "parse_min.h"
 
 namespace Devices {
 
@@ -175,11 +176,7 @@ bool setMode(const uint8_t *mac, uint8_t mode) {
 }
 
 bool parseMac(const char *s, uint8_t *mac) {
-  unsigned v[6];
-  char tail;
-  if (sscanf(s, "%2x:%2x:%2x:%2x:%2x:%2x%c", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &tail) != 6) return false;
-  for (int i = 0; i < 6; i++) mac[i] = (uint8_t)v[i];
-  return true;
+  return ParseMin::mac(s, mac);
 }
 
 uint8_t clientCount() { return s_cliN; }

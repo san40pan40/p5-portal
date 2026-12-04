@@ -28,7 +28,9 @@ No v0.5.0 (user decision, 2026-12-04): release once after Batch 10 and the final
 Do it after Batch 9. Look at each feature again, write the findings to a list, then fix the real problems.
 Use p5-architect for the analysis and p5-coder for the fixes. Measure before and after each change.
 - [ ] Feature review: for each page and module, check the design against its use. Find bugs, edge cases and dead code.
-- [ ] Code size: `dev.py size`, the largest symbols, duplicate strings. Page handlers are 7–9 KB each, printf and scanf take about 40 KB. Goal: get back below 88 % flash.
+- [x] Code size step 1: sscanf removed (`parse_min.h`), −15.9 KB, now 91.0 %. A bit-bang LED driver saved nothing (the core keeps RMT linked), reverted.
+- Decision (2026-12-04, the user left it to Claude): no `custom_sdkconfig` (core rebuild). It saves 65–100 KB, but slows every build and the CI. The project has all its features, so 91 % is sufficient.
+- [ ] Code size step 2: page handlers (`page_config/dns/status/devices.cpp`, 3.5–9.5 KB each): replace chained `String +` expressions with `p +=`. Optional: Basic auth without `WebServer::authenticate` (MD5/digest, 3–5 KB).
 - [ ] Refactoring: shared helpers, long functions, module borders, globals. No behavior changes in this step.
 - [ ] Rule list swap: `RuleList` load and import change the live set in place. The DNS task then sees an empty or partial list for a short time. Build the new set apart and swap it under one short lock, as `PresetLists` does. Check the heap peak during the swap.
 - [ ] Speed: DNS answer time (`dns_probe.py`), page load time, NAT throughput (iperf through the AP), lock wait times.
