@@ -9,9 +9,9 @@ Released: v0.4.0 (batches 1–7, simplify passes A–C). See CHANGELOG.md and th
 ## Next
 Work in batches. One batch = one coder run (or a few, in order), one review, one commit.
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
-Releases: v0.3.0 after batch 4, v0.4.0 after batch 7, v0.5.0 after batch 9.
+Releases: v0.3.0 after batch 4, v0.4.0 after batch 7. The next release comes after the final polish.
 
-Status on 2026-12-04: Batches 8 and 9 complete. Flash is at 92.0 %. Next: tag v0.5.0 (ask the user), then **Batch 10**.
+Status on 2026-12-04: Batches 8 and 9 complete. Flash is at 92.0 %. Next: **Batch 10**.
 
 ### Batch 8. Devices and per-device access — done 2026-12-04
 Not tested with a phone on the AP yet. Manual test (the user, a phone on the AP):
@@ -22,7 +22,7 @@ Not tested with a phone on the AP yet. Manual test (the user, a phone on the AP)
 - [ ] The device name shows in the DNS log and the top 10. Allowlist import and export work.
 
 ### Batch 9. DNS page extras — done 2026-12-04 (pause, allow list for preset hits, SafeSearch)
-- [ ] Then: README, CHANGELOG, ask the user, tag **v0.5.0**.
+No v0.5.0 (user decision, 2026-12-04): release once after Batch 10 and the final polish.
 
 ### Batch 10. Full audit after all features (user decision, 2026-12-04)
 Do it after Batch 9. Look at each feature again, write the findings to a list, then fix the real problems.
