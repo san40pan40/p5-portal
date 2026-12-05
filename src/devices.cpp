@@ -46,6 +46,13 @@ static void save() {
   Config::saveDevices(buf, n);
 }
 
+// The DHCP server list is read inside the TCP/IP task
+struct DhcpArgs { int n; esp_netif_pair_mac_ip_t *pairs; };
+static esp_err_t dhcpLookup(void *p) {
+  DhcpArgs *a = (DhcpArgs *)p;
+  return esp_netif_dhcps_get_clients_by_mac(WiFi.AP.netif(), a->n, a->pairs);
+}
+
 // Join of the Wi-Fi station list (MAC, signal) and the DHCP leases (IP), then the mode table
 static void refresh() {
   Client old[ESP_WIFI_MAX_CONN_NUM];
@@ -60,7 +67,8 @@ static void refresh() {
       memcpy(pairs[i].mac, sl.sta[i].mac, 6);
       pairs[i].ip.addr = 0;
     }
-    esp_netif_dhcps_get_clients_by_mac(WiFi.AP.netif(), n, pairs);
+    DhcpArgs a = {n, pairs};
+    esp_netif_tcpip_exec(dhcpLookup, &a);          // the DHCP server list needs the TCP/IP lock
     for (int i = 0; i < n; i++) {
       Client &c = s_cli[s_cliN++];
       memcpy(c.mac, sl.sta[i].mac, 6);
@@ -107,6 +115,7 @@ static void refresh() {
     if (s_macN[cur] != s_knownN || memcmp(t, c, sizeof(t))) {
       const uint8_t idle = cur ^ 1;
       s_macSeq.fetch_add(1, std::memory_order_release);
+      std::atomic_thread_fence(std::memory_order_release);   // seq is odd before the table changes
       memcpy(s_macTab[idle], t, sizeof(t));
       s_macN[idle] = s_knownN;
       s_macCur.store(idle, std::memory_order_release);
@@ -300,6 +309,7 @@ uint8_t modeForMac(const uint8_t *mac, uint32_t *ip) {
     const uint8_t n = s_macN[cur];
     for (uint8_t i = 0; i < n; i++)
       if (!memcmp(s_macTab[cur][i].mac, mac, 6)) { mode = s_macTab[cur][i].mode; lease = s_macTab[cur][i].ip; break; }
+    std::atomic_thread_fence(std::memory_order_acquire);   // table reads end before the second seq read
     if (s_macSeq.load(std::memory_order_acquire) != q) { mode = NO_INTERNET; lease = 0; }   // torn read
   }
   *ip = lease;

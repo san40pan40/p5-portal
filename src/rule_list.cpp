@@ -66,12 +66,13 @@ void RuleList::importBegin(bool replace) {
   }
 }
 
-void RuleList::importData(const uint8_t *buf, size_t len) {
+size_t RuleList::importData(const uint8_t *buf, size_t len) {
   if (_stage) {
-    _stage->importData(buf, len);
+    const size_t used = _stage->importData(buf, len);
     if (_stage->limitHit() && _stage->size() > 0 && _stage->size() < MAX_RULES) {
       // Free heap ended the parse: there is no room for two lists. Put the new rules in place of
       // the old list now and parse the rest in place. The list is partial until the import ends.
+      std::string failed = _stage->pendingLine() + "\n";   // the line that hit the limit
       copyImportCounts(*_stage);
       swapIn(*_stage);                           // the stage now holds the old rules
       _stage.reset();                            // free them
@@ -79,11 +80,13 @@ void RuleList::importData(const uint8_t *buf, size_t len) {
       DnsLock::Write w;
       RuleCore::importBegin(false);              // clear the full flag and the line buffer
       setImportCounts(added, skipped);
+      RuleCore::importData((const uint8_t *)failed.data(), failed.size());
+      RuleCore::importData(buf + used, len - used);
     }
-  } else {
-    DnsLock::Write w;
-    RuleCore::importData(buf, len);
+    return len;
   }
+  DnsLock::Write w;
+  return RuleCore::importData(buf, len);
 }
 
 bool RuleList::importEnd() {

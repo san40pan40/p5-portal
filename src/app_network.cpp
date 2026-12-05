@@ -20,7 +20,8 @@ static volatile uint32_t s_staDrops      = 0;
 static volatile bool     s_planned       = false;   // the next disconnect is ours (roam / list change)
 static volatile uint8_t  s_failReason    = 0;       // last failed join (0 = none). Cleared on GOT_IP
 static char              s_failSsid[33]  = "";      // SSID of that join
-
+static uint8_t           s_logReason     = 0;       // last failure written to the log (no repeats for retries)
+static char              s_logSsid[33]   = "";
 // ---- Uplink selection and the scan cache. Touched only from loop() / web handlers (one task) ----
 // Disconnected: waits between retries (re-scan / join), in seconds. A connection resets the step.
 // The first retry after a drop comes at once. Long waits keep the AP channel stable for clients.
@@ -112,6 +113,7 @@ static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
     s_staConnected = true;
     s_planned = false;
     s_failReason = 0;
+    s_logReason = 0;
     s_staSince = uptimeSec();
     s_addrsDirty = true;
     IPAddress ip = WiFi.localIP();
@@ -140,8 +142,16 @@ static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
       s_planned = false;
     } else if (s_active >= 0) {                    // a join that did not work
       // Log only when the SSID or the reason changes, so retries do not fill the log
-      bool changed = r != s_failReason || strcmp(s_failSsid, s_activeSsid);
-      strlcpy(s_failSsid, s_activeSsid, sizeof(s_failSsid));
+      // The SSID comes from the event: s_activeSsid belongs to loopTask
+      char ssid[33];
+      uint8_t n = info.wifi_sta_disconnected.ssid_len;
+      if (n > 32) n = 32;
+      memcpy(ssid, info.wifi_sta_disconnected.ssid, n);
+      ssid[n] = 0;
+      bool changed = r != s_logReason || strcmp(s_logSsid, ssid);
+      strlcpy(s_logSsid, ssid, sizeof(s_logSsid));
+      s_logReason = r;
+      strlcpy(s_failSsid, ssid, sizeof(s_failSsid));
       s_failReason = r;
       if (changed) LOGW("net", "join \"%s\" failed, reason %u (%s)", s_failSsid, (unsigned)r, reasonText(r));
     }
@@ -197,6 +207,7 @@ static void beginNet(int8_t i, const Seen *ap) {
 static void connectTo(int8_t i, const Seen *ap) {
   const Config::KnownNet &net = settings.nets[i];
   s_active = i;
+  s_failReason = 0;                    // a new attempt: forget the last failure
   strlcpy(s_activeSsid, net.ssid.c_str(), sizeof(s_activeSsid));
   s_attemptAt = millis();
   s_roamWait = 0;
@@ -317,7 +328,13 @@ bool startScan() {
   return false;
 }
 
+// Call before a planned restart: the uplink drop that follows is not a failure
+void beforeRestart() { if (s_staConnected) s_planned = true; }
+
 void reselect(bool force) {
+  s_failReason = 0;                                 // the list changed: the old failure is outdated
+  s_failSsid[0] = 0;
+  s_logReason = 0;                                  // log the next failure again
   int8_t idx = s_activeSsid[0] ? knownIndex(s_activeSsid) : -1;
   if (s_active >= 0 && idx < 0) {                   // the uplink in use was deleted
     s_pending = -1;

@@ -58,6 +58,7 @@ static void passwordResetWatch() {
     setLed(40, 0, 0);
     delay(1000);
     confirmNow();
+    Net::beforeRestart();
     Log::flush();
     ESP.restart();
   }

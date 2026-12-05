@@ -133,10 +133,10 @@ static bool allowed() {
   uint32_t left;
   if (!hostOk()) {
     refused("refused host");
-    server.send(403, "text/plain", "Forbidden: use the IP address");
+    server.send(403, "text/plain", T(WEB_FORBIDDEN_HOST));
   } else if (!sameOrigin()) {
     refused("refused cross-site");
-    server.send(403, "text/plain", "Forbidden: cross-site request");
+    server.send(403, "text/plain", T(WEB_FORBIDDEN_XSITE));
   } else if ((left = lockLeft())) {
     server.sendHeader("Retry-After", String(left));
     server.send(429, "text/plain", T(WEB_TOO_MANY));
@@ -319,6 +319,7 @@ void sendRestartPage(const char *heading, const String &apSsid) {
   sendPage(T(RESTART_TITLE), "", b, 200, "<meta http-equiv=refresh content='12;url=/'>");
   delay(800);
   confirmNow();                                  // marks the RUNNING image only, never a new OTA image
+  Net::beforeRestart();                          // the uplink drop is planned
   Log::flush();                                  // keep the last lines of this run
   ESP.restart();
 }

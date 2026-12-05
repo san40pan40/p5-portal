@@ -36,6 +36,9 @@ The release workflow copies the section of a version into the notes of its GitHu
 - An upload (firmware or rule list) stops after 60 s or when the file is too large. A slow client can no longer hold the web server.
 - The panel rejects a device access mode above 255, a device name over 96 bytes and a rule text over 16 KB.
 - The Status page and the log now show a failed join to the router, for example a wrong password. The text is "wrong password?", "not found", or the reason. The Settings list marks the network to fix.
+- The failed-join text on the Status page ends when you fix or delete the network. The log shows a new failure again.
+- Replace import: when memory is short, the board no longer loses the rules around the switch point.
+- After a firmware downgrade, the panel refuses to change the saved networks. It no longer says "Saved" and then loses the change.
 
 ## [0.4.0] - 2026-12-02
 

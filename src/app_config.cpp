@@ -95,6 +95,7 @@ struct __attribute__((packed)) NetRec {
 // Written by a newer firmware (unknown blob version): never overwrite it, so a downgrade
 // followed by an upgrade does not lose the list
 static bool s_netsReadOnly = false;
+bool netsReadOnly() { return s_netsReadOnly; }
 
 // Expects prefs open read-only. Returns false if the key does not exist.
 static bool loadNets(Settings &s) {

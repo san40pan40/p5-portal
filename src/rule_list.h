@@ -30,7 +30,7 @@ public:
   void resetToDefaults();                         // restore the default list and save it
   int  add(const String &text);                   // many rules (hosts format too); returns how many were added
   void importBegin(bool replace);                 // replace: parse apart, swap in at importEnd. Add: in place
-  void importData(const uint8_t *buf, size_t len);
+  size_t importData(const uint8_t *buf, size_t len);
   bool importEnd();                               // true if anything was added; saves once
   void importAbort();                             // upload broke off: drop the new set, save nothing
   bool remove(const String &rule);

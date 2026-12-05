@@ -338,6 +338,7 @@ static void handleConfig() {
 // The result must have 8-63 characters, so a new network needs "pass" or "open".
 static void handleNetSave() {
   Config::Settings &s = settings;
+  if (Config::netsReadOnly()) return sendError(T(CF_NET_READONLY), "/config");
   String ssid = server.arg("ssid"), pass = server.arg("pass"), si = server.arg("i");
   const bool open = server.hasArg("open");
 
@@ -386,6 +387,7 @@ static void handleNetSave() {
 
 static void handleNetDel() {
   Config::Settings &s = settings;
+  if (Config::netsReadOnly()) return sendError(T(CF_NET_READONLY), "/config");
   String si = server.arg("i");
   int i = si.toInt();
   // The index must still point at the network the page showed (the list may have changed)

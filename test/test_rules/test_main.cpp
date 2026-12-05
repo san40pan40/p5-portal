@@ -242,6 +242,27 @@ static void test_heap_floor() {
   TEST_ASSERT_EQUAL_UINT32(1, r.size());
 }
 
+static void test_import_stop_resume() {
+  RuleCore r;
+  r.importBegin(false);
+  g_freeHeap = RuleCore::MIN_FREE_HEAP - 1;
+  const char *in = "a.com\nb.com\nc.co";
+  const size_t used = r.importData((const uint8_t *)in, strlen(in));
+  TEST_ASSERT_TRUE(r.limitHit());
+  TEST_ASSERT_EQUAL_UINT32(6, used);             // stops after the line that hit the limit
+  TEST_ASSERT_EQUAL_STRING("a.com", r.pendingLine().c_str());
+  g_freeHeap = 1u << 30;
+  const std::string again = r.pendingLine() + "\n";   // resume in place
+  r.importBegin(false);
+  r.importData((const uint8_t *)again.data(), again.size());
+  r.importData((const uint8_t *)in + used, strlen(in) - used);
+  r.importData((const uint8_t *)"m\n", 2);
+  r.importFinish();
+  TEST_ASSERT_TRUE(hit(r, "a.com"));
+  TEST_ASSERT_TRUE(hit(r, "b.com"));
+  TEST_ASSERT_TRUE(hit(r, "c.com"));
+}
+
 static void test_swap_rules() {
   RuleCore a, b;
   addStr(a, "old.com");
@@ -271,6 +292,7 @@ int main(int, char **) {
   RUN_TEST(test_load);
   RUN_TEST(test_limit_max_rules);
   RUN_TEST(test_heap_floor);
+  RUN_TEST(test_import_stop_resume);
   RUN_TEST(test_swap_rules);
   return UNITY_END();
 }

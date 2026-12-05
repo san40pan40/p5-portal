@@ -130,11 +130,13 @@ int RuleCore::addText(const char *s, size_t n) {
 }
 
 // ================================================================ line splitter (file and upload)
-void RuleCore::splitLines(const uint8_t *buf, size_t len, void (RuleCore::*onLine)()) {
-  for (size_t i = 0; i < len && !_full; i++) {
+size_t RuleCore::splitLines(const uint8_t *buf, size_t len, void (RuleCore::*onLine)()) {
+  size_t i = 0;
+  for (; i < len && !_full; i++) {
     const char c = (char)buf[i];
     if (c == '\n') {
       (this->*onLine)();
+      if (_full) return i + 1;                   // stop here: _line keeps the line that hit the limit
       _line.clear();
       _lineLong = false;
     } else if (_line.size() < LINE_CAP) {
@@ -143,6 +145,7 @@ void RuleCore::splitLines(const uint8_t *buf, size_t len, void (RuleCore::*onLin
       _lineLong = true;                          // a line this long is no rule: skip it
     }
   }
+  return i;
 }
 
 void RuleCore::lastLine(void (RuleCore::*onLine)()) {
@@ -171,7 +174,7 @@ void RuleCore::importLine() {
   else addLine(p, n, _impAdded, _impSkipped);
 }
 
-void RuleCore::importData(const uint8_t *buf, size_t len) { splitLines(buf, len, &RuleCore::importLine); }
+size_t RuleCore::importData(const uint8_t *buf, size_t len) { return splitLines(buf, len, &RuleCore::importLine); }
 
 void RuleCore::importFinish() {
   lastLine(&RuleCore::importLine);

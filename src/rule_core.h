@@ -37,7 +37,10 @@ public:
   // Streamed import (file upload): importBegin, importData per chunk (lines may span chunks),
   // importFinish after the last chunk. replace: the old rules go when the first valid rule arrives.
   void importBegin(bool replace);
-  void importData(const uint8_t *buf, size_t len);
+  // Returns how many bytes it used. It stops early when the limit is hit: pendingLine() is then the line
+  // that hit it (without '\n'), and the bytes after the used part are not parsed.
+  size_t importData(const uint8_t *buf, size_t len);
+  const std::string &pendingLine() const { return _line; }
   void importFinish();                            // the last line without '\n'
   void importReset();                             // upload broke off: forget the import state
   int  importAdded() const { return _impAdded; }
@@ -80,7 +83,7 @@ private:
   static constexpr size_t LINE_CAP = 300;         // a longer line in a file is no rule
   void addLine(const char *s, size_t n, int &added, int &skipped);
   // Splits file bytes into lines (a line may span two chunks) and calls onLine for each one
-  void splitLines(const uint8_t *buf, size_t len, void (RuleCore::*onLine)());
+  size_t splitLines(const uint8_t *buf, size_t len, void (RuleCore::*onLine)());
   void lastLine(void (RuleCore::*onLine)());      // the line without '\n' at the end of the file
   void loadLine();
   void importLine();

@@ -65,6 +65,7 @@ bool     inScan(const char *ssid);       // the last scan saw this SSID
 // Call after settings.nets changed: re-index, drop a deleted uplink. force: the active entry
 // itself was edited (password / static IP) — reconnect to apply it.
 void     reselect(bool force = false);
+void     beforeRestart();   // mark the uplink drop of a planned restart
 
 // Transmit power (settings.txPower). Auto: each 30 s, one step down (20 -> 17 -> 15 dBm) while all
 // AP clients and the uplink are strong; back to maximum at once when one of them is weak.
