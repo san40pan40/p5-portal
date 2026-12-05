@@ -37,7 +37,7 @@ a.tile:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* Fields: label text above its control */
 .f{display:flex;flex-direction:column;gap:6px}
 .f>span:first-child{font-size:13px;color:var(--mut)}
-.cb{display:inline-flex;align-items:center;gap:8px;cursor:pointer;align-self:flex-start}
+.cb{display:inline-flex;align-items:center;gap:8px;cursor:pointer;align-self:flex-start;flex:none;white-space:nowrap}
 input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--acc)}
 input:not([type=checkbox]),select,textarea{display:block;width:100%;height:var(--h);margin:0;padding:0 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--hd);color:var(--txt);font:inherit}
 /* Own select arrow: the native one ignores padding-right in Safari and touches the border */
@@ -79,7 +79,7 @@ table{width:100%;border-collapse:collapse}
 td,th{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;overflow-wrap:anywhere}
 td:first-child,th:first-child{padding-left:0}
 td:last-child,th:last-child{padding-right:0}
-th{color:var(--mut);font-weight:500;font-size:12px}
+th{color:var(--mut);font-weight:500;font-size:12px;white-space:nowrap}
 td.k{color:var(--mut);width:40%;vertical-align:top}
 td.a{text-align:right;white-space:nowrap;overflow-wrap:normal}
 .n{text-align:right;white-space:nowrap}
@@ -104,10 +104,10 @@ summary{cursor:pointer;color:var(--acc);font-size:14px;font-weight:500;width:fit
 /* List rows (Settings, networks): the summary is the row; it opens a form below it */
 .nr{border-bottom:1px solid var(--line);padding:8px 0}
 .nr:last-child{border-bottom:0}
-.nr>summary{width:auto;list-style:none;color:var(--txt);font-size:15px;font-weight:400}
+.nr>summary{width:auto;list-style:none;color:var(--txt);font-size:15px;font-weight:400;pointer-events:none}
 .nr>summary::-webkit-details-marker{display:none}
 /* Only the row button (Edit, Add) opens the row; the keyboard still uses the summary */
-.nr>summary{pointer-events:none}.nr>summary .btn{pointer-events:auto}
+.nr>summary .btn{pointer-events:auto}
 .nr[open]{padding-bottom:16px}
 .ln{display:flex;align-items:center;gap:8px}
 .nm{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -115,8 +115,6 @@ summary{cursor:pointer;color:var(--acc);font-size:14px;font-weight:500;width:fit
 /* Status / Guard: cards of very different heights flow in balanced columns instead of grid rows */
 .cols{column-width:360px;column-gap:16px;margin-bottom:-16px}
 .cols>.card{break-inside:avoid;margin-bottom:16px}
-.cb{flex:none;white-space:nowrap}
-th{white-space:nowrap}
 tr[data-d] td.mut,tr.b td.mut{white-space:nowrap}
 /* History charts: app.js draws them from /api/hist into .ch. Header: title + tag, big value + change.
    .cv = plot with grid labels (i) and the hover/tap value (.tt). br/bb = allowed/blocked bars */
@@ -139,5 +137,4 @@ tr[data-d] td.mut,tr.b td.mut{white-space:nowrap}
 .lg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 4px 0 8px}
 .tt{position:absolute;top:4px;transform:translateX(-50%);padding:2px 8px;border-radius:6px;background:var(--card);border:1px solid var(--line);font-size:12px;font-weight:500;white-space:nowrap;pointer-events:none}
 /* Phones: the query log drops the client column, so domains get the width */
-@media(max-width:520px){#lg:not([data-e]) td:nth-child(2),#lg:not([data-e]) th:nth-child(2),#lg[data-e] td:nth-child(3),#lg[data-e] th:nth-child(3){display:none}}
-@media(max-width:520px){#cl td:nth-child(3),#cl th:nth-child(3){display:none}}
+@media(max-width:520px){#lg:not([data-e]) td:nth-child(2),#lg:not([data-e]) th:nth-child(2),#lg[data-e] td:nth-child(3),#lg[data-e] th:nth-child(3),#cl td:nth-child(3),#cl th:nth-child(3){display:none}}

@@ -162,7 +162,7 @@ static bool allowed() {
   return false;
 }
 
-void route(const char *uri, HTTPMethod method, void (*handler)()) {
+void route(const char *uri, HTTPMethod method, std::function<void()> handler) {
   server.on(uri, method, [handler]() { if (allowed()) handler(); });
 }
 
@@ -214,6 +214,12 @@ const char *hdrState(const char *&cls) {
   return T(HDR_ONLINE);
 }
 
+// The pages of the menu. redirectBack() accepts only these paths.
+static const struct { const char *path; const char *label; } MENU[] = {
+  {"/", T(MENU_STATUS)}, {"/dns", T(MENU_FILTER)}, {"/devices", T(MENU_DEVICES)},
+  {"/bypass", T(MENU_GUARD)}, {"/config", T(MENU_SETTINGS)}, {"/log", T(MENU_LOG)},
+};
+
 // Pages are streamed: beginPage() sends the HTTP header and the page frame, then each card is
 // built in a small String and sent with flushPage(), endPage() closes. No whole-page String.
 void beginStream(const char *type, int code) {
@@ -248,15 +254,11 @@ void beginPage(const char *title, const char *active, int code, const char *extr
   h += "<span data-k=cl>" + String(WiFi.softAPgetStationNum()) + "/" + String(Config::AP_MAX_CLIENTS) + "</span></span>";
   h += "</div><nav>";
 
-  static const struct { const char *path; I18n::Str label; } MENU[] = {
-    {"/", I18n::MENU_STATUS}, {"/dns", I18n::MENU_FILTER}, {"/devices", I18n::MENU_DEVICES}, {"/bypass", I18n::MENU_GUARD}, {"/config", I18n::MENU_SETTINGS},
-    {"/log", I18n::MENU_LOG},
-  };
   for (auto &m : MENU) {
     h += "<a href='";
     h += m.path;
     h += strcmp(m.path, active) == 0 ? "' class=on>" : "'>";
-    h += I18n::t(m.label);
+    h += m.label;
     h += "</a>";
   }
   h += "</nav></header><main>";
@@ -331,13 +333,17 @@ void redirect(const String &url) {
   server.send(303, "text/plain", "");
 }
 
+void noStore() { server.sendHeader("Cache-Control", "no-store"); }
+
 void redirectMsg(const char *url, const String &msg) {
   redirect(String(url) + (strchr(url, '?') ? "&" : "?") + "msg=" + urlEncode(msg));
 }
 
 void redirectBack(const char *def, const String &msg) {
-  String b = server.arg("back");
-  redirectMsg(b == "/" || b == "/dns" || b == "/bypass" || b == "/config" ? b.c_str() : def, msg);
+  const String b = server.arg("back");
+  for (auto &m : MENU)
+    if (b == m.path) return redirectMsg(m.path, msg);
+  redirectMsg(def, msg);
 }
 
 // ================================================================ HTML pieces
@@ -384,6 +390,24 @@ String card(const char *title, const char *attrs) {
   return String("<section class=card") + attrs + ">" + (*title ? String("<h3>") + title + "</h3>" : String());
 }
 
+String countTitle(const char *text, size_t n) { return join(text, " (", n, ")"); }
+
+String field(const char *label, const String &control) { return join("<label class=f><span>", label, "</span>", control, "</label>"); }
+
+String checkbox(const char *name, bool on, const char *text) {
+  return join("<label class=cb><input type=checkbox name=", name, " value=1", on ? " checked" : "", ">", text, "</label>");
+}
+
+String saveActions(const char *text, const char *cls) {
+  return join("<div class=actions><button", *cls ? " class=" : "", cls, ">", text, "</button></div>");
+}
+
+String options(const char *const *labels, uint8_t n, uint8_t first, int sel) {
+  String r;
+  for (uint8_t i = 0; i < n; i++) cat(r, "<option value=", first + i, first + i == sel ? " selected>" : ">", labels[i]);
+  return r;
+}
+
 String tag(const char *text, const char *cls) { return String("<span class='tag ") + cls + "'>" + text + "</span>"; }
 
 static String dataK(const char *key) { return key ? String(" data-k=") + key : String(); }
@@ -396,7 +420,7 @@ String tile(const String &value, const String &label, const char *cls, const cha
 
 String histStart(const char *set, const char *title) {
   return card(title, (String(" data-hist=") + set + " data-n='" + T(HI_NOW) + "' data-m='" + T(HI_MIN) +
-                      "' data-e='" + T(HI_SEC) + "' data-o='" + T(HI_OK) + "' data-c='" + T(HI_WAIT) +
+                      "' data-e='" + T(DUR_S) + "' data-o='" + T(HI_OK) + "' data-c='" + T(HI_WAIT) +
                       "' data-v='" + T(HI_ARIA) + "'").c_str()) +
          "<div class=chs>";
 }
@@ -443,7 +467,7 @@ String logFilter(const String &extra) {
 // Pager of the same two logs (lgf() in app.js fills the page text and the "nothing found" row)
 String jsPager() {
   return join("<div class=row id=lgp><button class='g s' onclick=lgf(-1)>", T(DNS_NEWER),
-              "</button><span class=hint id=lgn data-a='", T(DNS_JS_PAGE), "' data-b='", T(DNS_JS_OF), "' data-c='",
+              "</button><span class=hint id=lgn data-a='", T(DNS_JS_PAGE), "' data-b='", T(ST_OF), "' data-c='",
               T(DNS_JS_ENTRIES), "' data-f='", T(LIST_NOTHING_FOUND), "'></span><button class='g s' onclick=lgf(1)>",
               T(DNS_OLDER), "</button></div>");
 }
@@ -454,9 +478,14 @@ String blockedLabel() {
   return buf;
 }
 
-// Rule list table (declared in web.h). pre = prefix of the query names (pre "a": ?aq= and ?ap=).
-void ruleTable(String &p, const RuleList &l, const char *page, const char *delAction, const char *pre, const char *emptyText) {
+// Rule list table: search (?q=), pages of 20 (?p=), a ghost "✕" (delete) button per rule.
+// pre = prefix of the two query names, so two lists can be on one page (pre "a": ?aq= and ?ap=).
+// Streamed: sends p in chunks (flushPage) while the rows are built.
+static void ruleTable(String &p, const ListUi &ui) {
   const size_t PER = 20;
+  const RuleList &l = ui.list;
+  const char *page = ui.page, *pre = ui.pre;
+  const String delAction = join(ui.base, "/del");
   const String kq = String(pre) + "q", kp = String(pre) + "p", anchor = String("#") + pre + "list";
   String q = server.arg(kq);
   q.toLowerCase();
@@ -479,9 +508,9 @@ void ruleTable(String &p, const RuleList &l, const char *page, const char *delAc
     cat(p, "<tr><td>", e, "</td><td class=a><form class=i method=POST action='", delAction,
         "'><input type=hidden name=domain value='", e, "'><button class='gh s' title='", T(DELETE), "' aria-label='",
         T(DELETE), "'>&#10005;</button></form></td></tr>");
-    flushPage(p, 1000);
+    flushPage(p, CHUNK);
   }
-  if (rules.empty()) cat(p, "<tr><td class=mut>", q.length() ? T(LIST_NOTHING_FOUND) : emptyText ? emptyText : T(LIST_EMPTY), "</td></tr>");
+  if (rules.empty()) cat(p, "<tr><td class=mut>", q.length() ? T(LIST_NOTHING_FOUND) : ui.emptyText ? ui.emptyText : T(LIST_EMPTY), "</td></tr>");
   p += "</table></div>";
   // Pager below the list: Previous and Next are always there (disabled at the ends)
   if (pages > 1) {
@@ -507,7 +536,7 @@ static String notSaved(const RuleList &l) {
   return m ? String(". ") + m : String();
 }
 
-void ruleAdd(RuleList &l, const char *page) {
+static void ruleAdd(RuleList &l, const char *page) {
   const String &text = server.arg("domains");
   if (text.length() > 16384) return sendError(T(WEB_TOO_LONG), page);   // one line has 253 characters at most
   int n = l.add(text);
@@ -517,14 +546,15 @@ void ruleAdd(RuleList &l, const char *page) {
   redirectBack(page, m);
 }
 
-void ruleDel(RuleList &l, const char *page) {
+static void ruleDel(RuleList &l, const char *page) {
   String r = server.arg("domain");
   redirectBack(page, l.remove(r) ? T(RULE_REMOVED) + r + notSaved(l) : String(T(RULE_NOT_FOUND)));
 }
 
-void ruleExport(const RuleList &l, const char *name, const char *file) {
+// Export: streamed text file, one rule per line
+static void ruleExport(const RuleList &l, const char *name, const char *file) {
   server.sendHeader("Content-Disposition", String("attachment; filename=") + file);
-  server.sendHeader("Cache-Control", "no-store");
+  noStore();
   beginStream("text/plain; charset=utf-8");
   String p;
   p.reserve(1100);
@@ -534,13 +564,14 @@ void ruleExport(const RuleList &l, const char *name, const char *file) {
   l.forEach([&p](const std::string &r) {
     p.concat(r.data(), r.size());
     p += '\n';
-    flushPage(p, 1000);                          // send in ~1 KB chunks, answer DNS meanwhile
+    flushPage(p, CHUNK);                          // send in ~1 KB chunks, answer DNS meanwhile
   });
   flushPage(p);
   endStream();
 }
 
-// Rule file import: the list parses the file chunk by chunk
+// Import: an upload route. The list parses the file chunk by chunk (merge, or replace with the
+// "replace" field). done() reports the counts.
 struct RuleImport : Upload {
   RuleList &l;
   const char *page;
@@ -573,16 +604,25 @@ struct RuleImport : Upload {
   }
 };
 
-void routeRuleImport(const char *uri, RuleList &l, const char *page) {
-  routeUpload(uri, *new RuleImport(l, page));    // made once at start, never freed
+// Export link + import form (+ extra) in a <details>
+static String ruleIo(const char *base, const String &extra) {
+  return String("<details><summary>") + T(LIST_IO) + "</summary><form method=POST action='" + base +
+         "/import' enctype='multipart/form-data'>" + checkbox("replace", false, T(IMP_REPLACE)) +
+         "<div class=row><input type=file name=f accept='.txt,text/plain' required><button>" + T(IMP_BTN) +
+         "</button></div><p class=hint>" + T(IMP_HINT) + "</p></form><div class=actions><a class='btn g' href='" + base +
+         "/export'>" + T(LIST_EXPORT) + "</a></div>" + extra + "</details>";
 }
 
-String ruleIo(const char *page, const String &extra) {
-  return String("<details><summary>") + T(LIST_IO) + "</summary><form method=POST action='" + page +
-         "/import' enctype='multipart/form-data'><label class=cb><input type=checkbox name=replace value=1>" +
-         T(IMP_REPLACE) + "</label><div class=row><input type=file name=f accept='.txt,text/plain' required><button>" +
-         T(IMP_BTN) + "</button></div><p class=hint>" + T(IMP_HINT) + "</p></form><div class=actions><a class='btn g' href='" +
-         page + "/export'>" + T(LIST_EXPORT) + "</a></div>" + extra + "</details>";
+void registerRuleList(const ListUi &ui) {
+  route(join(ui.base, "/add").c_str(), HTTP_POST, [ui]() { ruleAdd(ui.list, ui.page); });
+  route(join(ui.base, "/del").c_str(), HTTP_POST, [ui]() { ruleDel(ui.list, ui.page); });
+  route(join(ui.base, "/export").c_str(), HTTP_GET, [ui]() { ruleExport(ui.list, ui.exportName, ui.file); });
+  routeUpload(join(ui.base, "/import").c_str(), *new RuleImport(ui.list, ui.page));   // made once at start, never freed
+}
+
+void listCard(String &p, const ListUi &ui, const String &extraIo) {
+  ruleTable(p, ui);
+  cat(p, ruleIo(ui.base, extraIo), "</section>");
 }
 
 void finishToggle(const char *page, bool on, const char *onMsg, const char *offMsg) {

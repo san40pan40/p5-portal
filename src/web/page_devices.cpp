@@ -5,12 +5,12 @@
 
 namespace Web {
 
-static const I18n::Str MODE_TEXT[] = {I18n::DV_M0, I18n::DV_M1, I18n::DV_M2};
-static const char *MODE_CLS[] = {"ok", "bad", "warn"};
+static const char *const MODE_TEXT[] = {T(DV_M0), T(DV_M1), T(DV_M2)};
+static const char *const MODE_CLS[] = {"ok", "bad", "warn"};
 
 static String hiddenMac(const uint8_t *mac) { return join("<input type=hidden name=mac value='", macStr(mac), "'>"); }
 
-// Name cell: user name, else host name (muted), else MAC. The MAC and the IP go below the name.
+// Name cell: user name, else host name (muted), else MAC. A random MAC gets a tag.
 static String whoCell(const uint8_t *mac, const char *userName) {
   const char *host = Devices::hostName(mac);
   String r;
@@ -21,20 +21,15 @@ static String whoCell(const uint8_t *mac, const char *userName) {
   return r;
 }
 
-// Second line: MAC (when the name shows something else) and the IP
-static String subLine(const uint8_t *mac, bool nameShown, const String &ip) {
-  String r = "<br><small class=mut>";
-  if (nameShown) cat(r, macStr(mac));
-  if (nameShown && ip.length()) r += " · ";
-  r += ip;
-  r += "</small>";
-  return r;
+// Second line: the MAC (when the name shows something else) and info (the IP, or the last seen time)
+static String subLine(const uint8_t *mac, const String &info) {
+  const bool nameShown = Devices::displayName(mac)[0];
+  return join("<br><small class=mut>", nameShown ? macStr(mac) : String(), nameShown && info.length() ? " · " : "", info,
+              "</small>");
 }
 
-static String title(I18n::Str s, unsigned n) { return join(I18n::t(s), " (", n, ")"); }
-
 static void connectedCard(String &p) {
-  p += card(title(I18n::DV_CONNECTED, Devices::clientCount()).c_str());
+  p += card(countTitle(T(DV_CONNECTED), Devices::clientCount()).c_str());
   if (!Devices::clientCount()) {
     cat(p, "<p class=hint>", T(DV_NONE_CONN), "</p>");
   } else {
@@ -48,10 +43,10 @@ static void connectedCard(String &p) {
       const String ip = c.ip ? IPAddress(c.ip).toString() : String("—");
       String who = whoCell(c.mac, un);
       if (k < 0) cat(who, " ", tag(T(DV_NEW), "bad"));
-      cat(who, subLine(c.mac, un[0] || Devices::hostName(c.mac), ip));
+      cat(who, subLine(c.mac, ip));
       cat(p, "<tr><td>", who, "</td><td class='n ", rssiClass(c.rssi), "'>", c.rssi, " dBm</td><td class='n mut'>",
           fmtDur((millis() - c.sinceMs) / 1000), "</td><td class=a>",
-          k < 0 ? join(postBtn("/devices/allow", T(DV_ALLOW), "gh s", "mac", mac), " ",
+          k < 0 ? join(postBtn("/devices/allow", T(DNS_ALLOW_BTN), "gh s", "mac", mac), " ",
                        postBtn("/devices/keep", T(DV_KEEP), "gh s", "mac", mac))
                 : postBtn("/devices/kick", T(DV_KICK), "gh s", "mac", mac), "</td></tr>");
     }
@@ -62,39 +57,32 @@ static void connectedCard(String &p) {
 }
 
 static void knownCard(String &p) {
-  p += card(title(I18n::DV_REMEMBERED, Devices::knownCount()).c_str());
+  p += card(countTitle(T(DV_REMEMBERED), Devices::knownCount()).c_str());
   if (!Devices::knownCount()) cat(p, "<p class=hint>", T(DV_NONE_KNOWN), "</p>");
   p += "<div>";
   for (uint8_t i = 0; i < Devices::knownCount(); i++) {
     const Devices::Known &d = Devices::known(i);
-    const String mac = macStr(d.mac);
-    cat(p, "<details class=nr name=d><summary class=ln><span class=nm><b>");
-    const char *host = Devices::hostName(d.mac);
-    if (d.name[0]) p += esc(d.name);
-    else if (host) cat(p, "<span class=mut><i>", esc(host), "</i></span>");
-    else p += mac;
     const bool on = Devices::isOnline(d.mac);
     const uint32_t seen = Devices::lastSeenMs(d.mac);
-    cat(p, "</b> ", tag(I18n::t(MODE_TEXT[d.mode]), MODE_CLS[d.mode]), " ",
-        tag(on ? T(DV_ONLINE) : T(DV_OFFLINE), on ? "ok" : ""));
-    if (d.mac[0] & 0x02) cat(p, " ", tag(T(DV_RANDOM)));
-    cat(p, "<br><small class=mut>");
-    if (d.name[0] || host) cat(p, mac, " · ");
-    cat(p, T(DV_COL_SEEN), " ", on ? String(T(DV_NOW)) : !seen ? String("—")
-        : join(fmtDur((millis() - seen) / 1000), " ", T(DV_AGO)), "</small>");
-    cat(p, "</span><span class='btn gh s'>", T(DV_EDIT), "</span></summary>"
-        "<form method=POST action='/devices/mode'>", hiddenMac(d.mac), "<label class=f><span>", T(DV_ACCESS),
-        "</span><select name=mode>");
-    for (uint8_t m = 0; m < 3; m++)
-      cat(p, "<option value=", m, m == d.mode ? " selected>" : ">", I18n::t(MODE_TEXT[m]), "</option>");
-    cat(p, "</select></label><div class=actions><button>", T(SAVE), "</button></div></form>"
-        "<details><summary>", T(DV_RENAME), "</summary><form method=POST action='/devices/rename'>", hiddenMac(d.mac),
-        "<label class=f><span>", T(DV_NAME), "</span><input name=name maxlength=24 value='", esc(d.name),
-        "'></label><div class=actions><button class=g>", T(DV_RENAME), "</button></div></form></details>"
-        "<div class=actions>", postBtn("/devices/forget", T(DV_FORGET), "r ml", "mac", mac, T(DV_FORGET_CONFIRM)),
-        "</div></details>");
+    const String seenText = join(T(DV_COL_SEEN), " ", on ? String(T(HI_NOW)) : !seen ? String("—")
+                                 : join(fmtDur((millis() - seen) / 1000), " ", T(DV_AGO)));
+    cat(p, "<details class=nr name=d><summary class=ln><span class=nm>", whoCell(d.mac, d.name), " ",
+        tag(MODE_TEXT[d.mode], MODE_CLS[d.mode]), " ", tag(on ? T(HDR_ONLINE) : T(DV_OFFLINE), on ? "ok" : ""),
+        subLine(d.mac, seenText), "</span><span class='btn gh s'>", T(DV_EDIT), "</span></summary>"
+        "<form method=POST action='/devices/mode'>", hiddenMac(d.mac),
+        field(T(DV_ACCESS), join("<select name=mode>", options(MODE_TEXT, 3, 0, d.mode), "</select>")),
+        saveActions(), "</form><details><summary>", T(DV_RENAME), "</summary><form method=POST action='/devices/rename'>",
+        hiddenMac(d.mac),
+        field(T(DV_NAME), join("<input name=name maxlength=24 value='", esc(d.name), "'>")),
+        saveActions(T(DV_RENAME), "g"), "</form></details><div class=actions>",
+        postBtn("/devices/forget", T(DV_FORGET), "r ml", "mac", macStr(d.mac), T(DV_FORGET_CONFIRM)), "</div></details>");
   }
   p += "</div></section>";
+}
+
+static const ListUi &allowUi() {
+  static const ListUi u{dns.allowList(), "/devices", "/devices", "", "allowlist", "p5-allowlist.txt"};
+  return u;
 }
 
 static void handleDevices() {
@@ -108,81 +96,54 @@ static void handleDevices() {
   flushPage(p);
   p += "</div>";
   flushPage(p);
-  cat(p, card(join(T(DV_ALLOWLIST), " (", dns.allowList().size(), ")").c_str(), " id=list"), "<p class=hint>",
+  cat(p, card(countTitle(T(DV_ALLOWLIST), dns.allowList().size()).c_str(), " id=list"), "<p class=hint>",
       T(DV_ALLOWLIST_HINT), "</p>");
-  cat(p, "<form method=POST action='/devices/aadd'><label class=f><span>", T(DNS_DOMAINS),
-      "</span><textarea name=domains rows=2 placeholder='example.com&#10;*.example.com'></textarea></label>"
-      "<div class=actions><button>", T(DV_ADD_BTN), "</button></div></form>");
-  ruleTable(p, dns.allowList(), "/devices", "/devices/adel");
-  cat(p, ruleIo("/devices"), "</section>");
+  cat(p, "<form method=POST action='/devices/add'>",
+      field(T(DNS_DOMAINS), "<textarea name=domains rows=2 placeholder='example.com&#10;*.example.com'></textarea>"),
+      saveActions(T(DV_ADD_BTN)), "</form>");
+  listCard(p, allowUi());
   endPage(p);
 }
 
-// Reads the mac field. On error it sends the redirect and returns false.
-static bool readMac(uint8_t *mac) {
-  if (Devices::parseMac(server.arg("mac").c_str(), mac)) return true;
-  redirectMsg("/devices", T(DV_MSG_BAD));
-  return false;
+// A POST route with a MAC. fn returns the message for the redirect, or nullptr when it sent the reply itself.
+static void routeMac(const char *uri, const char *(*fn)(const uint8_t *mac)) {
+  route(uri, HTTP_POST, [fn]() {
+    uint8_t mac[6];
+    if (!Devices::parseMac(server.arg("mac").c_str(), mac)) return redirectMsg("/devices", T(DV_MSG_BAD));
+    if (const char *msg = fn(mac)) redirectMsg("/devices", msg);
+  });
 }
 
-static void handleAllow() {
-  uint8_t mac[6];
-  if (!readMac(mac)) return;
-  const bool ok = Devices::remember(mac, "");
-  redirectMsg("/devices", ok ? T(DV_MSG_ALLOWED) : Devices::findKnown(mac) >= 0 ? T(DV_MSG_SAVED) : T(DV_MSG_FULL));
+// Allow: remember with full access. Keep: remember without internet.
+static const char *rememberMsg(const uint8_t *mac, uint8_t mode, const char *okMsg) {
+  const bool ok = Devices::remember(mac, "", mode);
+  return ok ? okMsg : Devices::findKnown(mac) >= 0 ? T(DV_MSG_SAVED) : T(DV_MSG_FULL);
 }
 
-static void handleKeep() {
-  uint8_t mac[6];
-  if (!readMac(mac)) return;
-  const bool ok = Devices::remember(mac, "", Devices::NO_INTERNET);
-  redirectMsg("/devices", ok ? T(DV_MSG_KEPT) : Devices::findKnown(mac) >= 0 ? T(DV_MSG_SAVED) : T(DV_MSG_FULL));
-}
-
-static void handleKick() {
-  uint8_t mac[6];
-  if (!readMac(mac)) return;
-  redirectMsg("/devices", Devices::kick(mac) ? T(DV_MSG_KICKED) : T(DV_MSG_BAD));
-}
-
-static void handleForget() {
-  uint8_t mac[6];
-  if (!readMac(mac)) return;
-  redirectMsg("/devices", Devices::forget(mac) ? T(DV_MSG_FORGOTTEN) : T(DV_MSG_BAD));
-}
-
-static void handleMode() {
-  uint8_t mac[6];
-  if (!readMac(mac)) return;
+static const char *handleMode(const uint8_t *mac) {
   const long mode = server.arg("mode").toInt();   // range check before the cast: 256 must not become 0
-  redirectMsg("/devices", mode >= 0 && mode <= 255 && Devices::setMode(mac, (uint8_t)mode) ? T(DV_MSG_SAVED) : T(DV_MSG_BAD));
+  return mode >= 0 && mode <= 255 && Devices::setMode(mac, (uint8_t)mode) ? T(DV_MSG_SAVED) : T(DV_MSG_BAD);
 }
 
-static void handleRename() {
-  uint8_t mac[6];
-  if (!readMac(mac)) return;
+static const char *handleRename(const uint8_t *mac) {
   String n = server.arg("name");
   n.trim();
-  if (n.length() > 96) return sendError(T(WEB_TOO_LONG), "/devices");   // 24 characters of up to 4 bytes
-  redirectMsg("/devices", Devices::rename(mac, n.c_str()) ? T(DV_MSG_SAVED) : T(DV_MSG_BAD));
+  if (n.length() > 96) {                          // 24 characters of up to 4 bytes
+    sendError(T(WEB_TOO_LONG), "/devices");
+    return nullptr;
+  }
+  return Devices::rename(mac, n.c_str()) ? T(DV_MSG_SAVED) : T(DV_MSG_BAD);
 }
 
-static void handleAAdd() { ruleAdd(dns.allowList(), "/devices"); }
-static void handleADel() { ruleDel(dns.allowList(), "/devices"); }
-static void handleAExport() { ruleExport(dns.allowList(), "allowlist", "p5-allowlist.txt"); }
-
 void registerDevicesPage() {
-  route("/devices",        HTTP_GET,  handleDevices);
-  route("/devices/allow",  HTTP_POST, handleAllow);
-  route("/devices/keep",   HTTP_POST, handleKeep);
-  route("/devices/kick",   HTTP_POST, handleKick);
-  route("/devices/forget", HTTP_POST, handleForget);
-  route("/devices/mode",   HTTP_POST, handleMode);
-  route("/devices/rename", HTTP_POST, handleRename);
-  route("/devices/aadd",   HTTP_POST, handleAAdd);
-  route("/devices/adel",   HTTP_POST, handleADel);
-  route("/devices/export", HTTP_GET,  handleAExport);
-  routeRuleImport("/devices/import", dns.allowList(), "/devices");
+  route("/devices", HTTP_GET, handleDevices);
+  routeMac("/devices/allow", [](const uint8_t *m) { return rememberMsg(m, Devices::NORMAL, T(DV_MSG_ALLOWED)); });
+  routeMac("/devices/keep", [](const uint8_t *m) { return rememberMsg(m, Devices::NO_INTERNET, T(DV_MSG_KEPT)); });
+  routeMac("/devices/kick", [](const uint8_t *m) { return Devices::kick(m) ? T(DV_MSG_KICKED) : T(DV_MSG_BAD); });
+  routeMac("/devices/forget", [](const uint8_t *m) { return Devices::forget(m) ? T(DV_MSG_FORGOTTEN) : T(DV_MSG_BAD); });
+  routeMac("/devices/mode", handleMode);
+  routeMac("/devices/rename", handleRename);
+  registerRuleList(allowUi());
 }
 
 }  // namespace Web

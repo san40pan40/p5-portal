@@ -7,6 +7,7 @@
  * Pages: /  Status · /dns  DNS filter · /bypass  Guard · /config  Settings (+ OTA) · /log  Log · /devices  Devices
  */
 #include <Arduino.h>
+#include <functional>
 #include "app.h"
 #include "rule_list.h"
 #include "i18n.h"
@@ -26,7 +27,7 @@ void registerLogPage();      // also GET /api/log
 
 // ---- Routing and access control ----
 // Every route goes through the same check: same-origin POST (CSRF) + panel password.
-void route(const char *uri, HTTPMethod method, void (*handler)());
+void route(const char *uri, HTTPMethod method, std::function<void()> handler);
 // File upload. The access check runs before the first chunk. If it fails, the file is ignored.
 // begin() can refuse the file (false): then data() and end() are not called for it.
 // end() closes an accepted file (aborted = the upload broke off). done() sends the reply.
@@ -48,6 +49,7 @@ void endStream();
 // flushPage() it (sent only if longer than `over`; also serves DNS meanwhile), endPage() closes.
 void beginPage(const char *title, const char *active, int code = 200, const char *extraHead = "");
 void flushPage(String &p, size_t over = 0);
+constexpr size_t CHUNK = 1024;                  // flushPage(p, CHUNK): send in chunks of about 1 KB
 const char *hdrState(const char *&cls);         // header text; cls = colour class (ok/warn/bad/mut)
 void endPage(String &p);
 // Small pages built in one String
@@ -59,7 +61,8 @@ String fetchErrText(const NetFetch::Status &st);   // why a NetFetch job failed 
 void sendRestartPage(const char *heading, const String &apSsid = "");
 void redirect(const String &url);                          // 303 to url
 void redirectMsg(const char *url, const String &msg);      // 303 + green note on the next page
-void redirectBack(const char *def, const String &msg);     // to ?back= (our pages only) or def
+void redirectBack(const char *def, const String &msg);     // to ?back= (a menu page only) or def
+void noStore();                                            // header "Cache-Control: no-store"
 
 // ---- HTML pieces ----
 // Append all parts to p, one after the other. A part can be a const char*, a String or a number.
@@ -76,6 +79,13 @@ String urlEncode(const String &s);
 String postBtn(const char *action, const char *label, const char *cls = "", const char *name = nullptr,
                const String &val = "", const char *confirmText = nullptr);
 String tag(const char *text, const char *cls = "");
+String countTitle(const char *text, size_t n);   // "Text (n)"
+// Form parts
+String field(const char *label, const String &control);              // label text above its control
+String checkbox(const char *name, bool on, const char *text);
+String saveActions(const char *text = T(SAVE), const char *cls = "");  // <div class=actions><button>text</button></div>
+// <option> list: value first + i, text labels[i]; sel = the selected value. No closing tags.
+String options(const char *const *labels, uint8_t n, uint8_t first, int sel);
 // vk / lk: data-k keys of the value / label, updated live by app.js from /api/status
 String tile(const String &value, const String &label, const char *cls = "", const char *vk = nullptr,
             const char *lk = nullptr, const char *href = nullptr);   // href: the tile is a link
@@ -94,14 +104,22 @@ String histStart(const char *set, const char *title);
 String chart(const char *keys, const char *title, const char *unit, const char *scale, const char *bands = "",
              const char *words = "", bool bars = false, const char *legend = "");
 
-// ---- Shared actions ----
-void ruleAdd(RuleList &l, const char *page);
-void ruleDel(RuleList &l, const char *page);
-// Export: streamed text file, one rule per line. Import: an upload route that parses the file
-// chunk by chunk (merge, or replace with the "replace" field) and then reports the counts.
-void ruleExport(const RuleList &l, const char *name, const char *file);
-void routeRuleImport(const char *uri, RuleList &l, const char *page);
-String ruleIo(const char *page, const String &extra = String());   // export link + import form (+ extra) in a <details>
+// ---- Rule lists ----
+// One editable rule list on a page. registerRuleList() adds the routes base/add, base/del (POST),
+// base/export (GET) and base/import (upload). All of them go back to `page`.
+// The card of the list needs id=<pre>list. pre = prefix of the query names of its table (see ruleTable).
+struct ListUi {
+  RuleList &list;
+  const char *base;
+  const char *page;
+  const char *pre;
+  const char *exportName;                        // name in the first line of the export
+  const char *file;                              // file name of the download
+  const char *emptyText = nullptr;               // table text of an empty list (default: LIST_EMPTY)
+};
+void registerRuleList(const ListUi &ui);
+// Table (search, pages, delete buttons) + export / import block + "</section>". extraIo: more content in the block.
+void listCard(String &p, const ListUi &ui, const String &extraIo = String());
 void finishToggle(const char *page, bool on, const char *onMsg, const char *offMsg);  // save + redirect
 
 // ---- Formatting ----
@@ -111,10 +129,6 @@ const char *rssiText(int rssi);
 const char *rssiClass(int rssi);
 String      macStr(const uint8_t *m);
 
-// Rule list table: search (?q=), pages of 20 (?p=), a ghost "✕" (delete) button per rule.
-// pre = prefix of the two query names, so two lists can be on one page. The card needs id=<pre>list.
-// Streamed: sends p in chunks (flushPage) while the rows are built.
-void ruleTable(String &p, const RuleList &l, const char *page, const char *delAction, const char *pre = "", const char *emptyText = nullptr);
 // Filter row and pager of the browser-side logs (DNS log, event log): see lgf() in app.js
 String logFilter(const String &extra);
 String jsPager();

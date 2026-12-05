@@ -16,34 +16,18 @@ using Config::settings;
 
 namespace Web {
 
-// Field: label text above its control (style.css .f)
-static String field(I18n::Str text, const String &control) {
-  String r;
-  cat(r, "<label class=f><span>", I18n::t(text), "</span>", control, "</label>");
-  return r;
-}
-static String checkbox(const char *name, bool on, const char *text) {
-  String r;
-  cat(r, "<label class=cb><input type=checkbox name=", name, " value=1", on ? " checked" : "", ">", text, "</label>");
-  return r;
-}
-
 // Password input. It never carries the stored value. app.js adds a show/hide button.
 static String passInput(const char *name, const char *extra) {
-  String r;
-  cat(r, "<input name=", name, " type=password autocomplete=new-password data-sh='", T(CF_SHOW_PASS), "'", extra, ">");
-  return r;
+  return join("<input name=", name, " type=password autocomplete=new-password data-sh='", T(CF_SHOW_PASS), "'", extra, ">");
 }
 
 // Stored password: a collapsed "Change password" block with the state tag on its line. app.js (data-x)
 // disables the field while the block is closed and makes it required while it is open. Without JS
 // the field is sent empty and the server keeps the stored password. .pf hides it for an open network.
-static String passChange(const char *state, I18n::Str label, const char *name, const char *len) {
-  String x(" data-x"), r;
-  x += len;
-  cat(r, "<details class=pf><summary>", T(CF_PASS_CHANGE), " ", tag(state), "</summary>",
-      field(label, passInput(name, x.c_str())), "</details>");
-  return r;
+static String passChange(const char *state, const char *label, const char *name, const char *len) {
+  const String x = String(" data-x") + len;
+  return join("<details class=pf><summary>", T(CF_PASS_CHANGE), " ", tag(state), "</summary>",
+              field(label, passInput(name, x.c_str())), "</details>");
 }
 
 static const char IP_ATTR[] = " inputmode=decimal pattern='((25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1?\\d?\\d)'";
@@ -59,24 +43,14 @@ static void staticFields(String &b, const Config::KnownNet &n, bool live) {
   };
   cat(b, "<details", n.st.on ? " open" : "", "><summary>", T(CF_STATIC_ADV), "</summary>",
       checkbox("st_on", n.st.on, T(CF_STATIC_ON)));
-  String f;                                      // one input, wrapped by field()
-  cat(f, "<input name=st_ip", IP_ATTR, " placeholder='192.168.1.53' value='", val(n.st.ip, WiFi.localIP()), "'>");
-  b += field(I18n::CF_BOARD_IP, f);
-  f = "";
-  cat(f, "<input name=st_mask", IP_ATTR, " value='",
-      val((uint32_t)n.st.mask ? n.st.mask : IPAddress(255, 255, 255, 0), WiFi.subnetMask()), "'>");
-  b += field(I18n::CF_MASK, f);
-  f = "";
-  cat(f, "<input name=st_gw", IP_ATTR, " placeholder='192.168.1.1' value='", val(n.st.gw, WiFi.gatewayIP()), "'>");
-  b += field(I18n::CF_GW, f);
+  cat(b, field(T(CF_BOARD_IP), join("<input name=st_ip", IP_ATTR, " placeholder='192.168.1.53' value='",
+                                    val(n.st.ip, WiFi.localIP()), "'>")),
+      field(T(CF_MASK), join("<input name=st_mask", IP_ATTR, " value='",
+                             val((uint32_t)n.st.mask ? n.st.mask : IPAddress(255, 255, 255, 0), WiFi.subnetMask()), "'>")),
+      field(T(CF_GW), join("<input name=st_gw", IP_ATTR, " placeholder='192.168.1.1' value='", val(n.st.gw, WiFi.gatewayIP()),
+                           "'>")));
   cat(b, "<p class=hint>", T(CF_STATIC_HINT1), "<code>", WiFi.macAddress(), "</code>", T(CF_STATIC_HINT2), "</p>",
       "<p class=hint>", T(CF_SECONDARY_HINT), "</p></details>");
-}
-
-static String saveActions() {
-  String r;
-  cat(r, "<div class=actions><button>", T(SAVE), "</button></div>");
-  return r;
 }
 
 // Known networks card. Saved networks: one row each; the row opens its edit form (<details class=nr>).
@@ -104,13 +78,13 @@ static void netsCard(String &b) {
     cat(b, "</small></span><span class='btn gh s'>", T(CF_NET_EDIT), "</span></summary><form method=POST action='/net/save'>"
         "<input type=hidden name=i value=", id, "><input type=hidden name=os value='", esc(n.ssid), "'>",
         checkbox("open", !n.pass.length(), T(CF_NET_OPEN)),
-        passChange(n.pass.length() ? T(CF_PASS_SAVED) : T(CF_PASS_NONE), I18n::CF_AP_PASS, "pass", WIFI_LEN));
+        passChange(n.pass.length() ? T(CF_PASS_SAVED) : T(CF_PASS_NONE), T(CF_AP_PASS), "pass", WIFI_LEN));
     staticFields(b, n, live);
     cat(b, "<div class=actions><button>", T(SAVE), "</button><button form=nd", id, " class='r ml'>",
-        T(CF_NET_DELETE), "</button></div></form><form hidden id=nd", id, " method=POST action='/net/del' data-confirm='",
+        T(DELETE), "</button></div></form><form hidden id=nd", id, " method=POST action='/net/del' data-confirm='",
         esc(T(CF_NET_DEL_CONFIRM)), "'><input type=hidden name=i value=", id, "><input type=hidden name=os value='",
         esc(n.ssid), "'></form></details>");
-    flushPage(b, 1000);
+    flushPage(b, CHUNK);
   }
   cat(b, "</div><div class=actions>", postBtn("/net/scan", T(CF_SCAN_BTN)), "</div>");
   flushPage(b);
@@ -139,13 +113,13 @@ static void netsCard(String &b) {
           cat(b, "<div class='nr ln'>", info, tag(T(CF_NET_KNOWN), "ok"), "</div>");
         } else {
           // Add form for this network only: the password (open network: none), then Save
-          cat(b, "<details class=nr name=n><summary class=ln>", info, "<span class='btn gh s'>", T(CF_SCAN_ADD),
+          cat(b, "<details class=nr name=n><summary class=ln>", info, "<span class='btn gh s'>", T(ADD),
               "</span></summary><form method=POST action='/net/save'><input type=hidden name=ssid value='", esc(a.ssid), "'>");
           if (a.open) b += "<input type=hidden name=open value=1>";
-          else b += field(I18n::CF_AP_PASS, passInput("pass", " required minlength=8 maxlength=63"));
+          else b += field(T(CF_AP_PASS), passInput("pass", " required minlength=8 maxlength=63"));
           cat(b, saveActions(), "</form></details>");
         }
-        flushPage(b, 1000);
+        flushPage(b, CHUNK);
       }
       if (!shown) cat(b, "<p class=hint>", T(LIST_NOTHING_FOUND), "</p>");
       b += "</div>";
@@ -156,7 +130,7 @@ static void netsCard(String &b) {
   // Manual add (rare): collapsed. "Open network" hides the password field (style.css .pf), app.js disables it.
   static const Config::KnownNet EMPTY;
   cat(b, "<details name=n><summary>", T(CF_NET_ADD), "</summary><form method=POST action='/net/save'>",
-      field(I18n::CF_NET_SSID, "<input name=ssid required maxlength=32>"),
+      field(T(CF_NET_SSID), "<input name=ssid required maxlength=32>"),
       "<label class='f pf'><span>", T(CF_AP_PASS), "</span>", passInput("pass", " required data-x minlength=8 maxlength=63"),
       "</label>", checkbox("open", false, T(CF_NET_OPEN)));
   staticFields(b, EMPTY, false);
@@ -228,18 +202,17 @@ static bool fwBlock(String &b) {
 }
 
 // A new image waits for its check (main.cpp): IDF refuses an update until then
-static String verifyText(uint32_t s) {
-  String r;
-  cat(r, T(FW_VERIFYING), s, T(FW_VERIFYING_S));
-  return r;
-}
+static String verifyText(uint32_t s) { return join(T(FW_VERIFYING), s, T(FW_VERIFYING_S)); }
 
 static void fwStart(NetFetch::Job job) {
   if (uint32_t w = verifyWaitSec()) return sendError(verifyText(w), "/config");
   // Other refusals (low RAM...) are kept in the status and shown in the System card
   const NetFetch::Err e = NetFetch::start(job, &s_fw);
-  if (e == NetFetch::E_BUSY)   return sendError(T(FW_E_BUSY), "/config");
-  if (e == NetFetch::E_NO_TAG) return sendError(T(FW_E_NO_TAG), "/config");
+  if (e == NetFetch::E_BUSY || e == NetFetch::E_NO_TAG) {
+    NetFetch::Status st;
+    st.err = e;
+    return sendError(fetchErrText(st), "/config");
+  }
   redirect("/config#sys");
 }
 static void handleFwCheck()   { fwStart(NetFetch::JOB_FW_CHECK); }
@@ -270,18 +243,15 @@ static void handleConfig() {
   b += "<div class=cols>";
   flushPage(b);
 
-  String f;                                      // one input, wrapped by field()
-  cat(b, card(T(CF_AP_CARD)), "<form method=POST action='/save/ap' data-confirm='", esc(T(CF_AP_CONFIRM)), "'>");
-  cat(f, "<input name=ap_ssid minlength=1 maxlength=32 required value='", esc(s.apSsid), "'>");
-  cat(b, field(I18n::CF_AP_SSID, f), passChange(T(CF_PASS_SAVED), I18n::CF_AP_PASS, "ap_pass", WIFI_LEN),
-      "<p class=hint>", T(CF_SAVE_HINT), "</p><div class=actions><button>", T(CF_SAVE_BTN), "</button></div></form>");
-  b += "</section>";
+  cat(b, card(T(CF_AP_CARD)), "<form method=POST action='/save/ap' data-confirm='", esc(T(CF_AP_CONFIRM)), "'>",
+      field(T(CF_AP_SSID), join("<input name=ap_ssid minlength=1 maxlength=32 required value='", esc(s.apSsid), "'>")),
+      passChange(T(CF_PASS_SAVED), T(CF_AP_PASS), "ap_pass", WIFI_LEN), "<p class=hint>", T(CF_SAVE_HINT), "</p>",
+      saveActions(T(CF_SAVE_BTN)), "</form></section>");
   flushPage(b);
   // Login and password first (the hint says: change them before the login is on), the switch below
-  f = "";
-  cat(f, "<input name=web_user minlength=1 maxlength=32 required value='", esc(s.webUser), "'>");
-  cat(b, card(T(CF_WEB_CARD), " id=web"), "<form method=POST action='/save/web'>", field(I18n::CF_WEB_USER, f),
-      passChange(T(CF_PASS_SAVED), I18n::CF_WEB_PASS, "web_pass", " minlength=1 maxlength=64"), "<p class=hint>",
+  cat(b, card(T(CF_WEB_CARD), " id=web"), "<form method=POST action='/save/web'>",
+      field(T(CF_WEB_USER), join("<input name=web_user minlength=1 maxlength=32 required value='", esc(s.webUser), "'>")),
+      passChange(T(CF_PASS_SAVED), T(CF_WEB_PASS), "web_pass", " minlength=1 maxlength=64"), "<p class=hint>",
       T(CF_WEB_HINT), "</p>", saveActions(), "</form>");
   if (!s.webAuth) cat(b, "<p class=hint>", T(WEB_OPEN_WARN), "</p>");   // only here, not as a banner
   cat(b, toggleRow(T(CF_WEB_AUTH), s.webAuth, "/save/web/auth", T(CF_WEB_AUTH_HINT)), "</section>");
@@ -293,28 +263,23 @@ static void handleConfig() {
       toggleRow(T(CF_LED), s.led, "/save/led", T(CF_LED_HINT)));
   // Transmit power: its own form, it applies at once without a restart
   {
-    static const I18n::Str TXP_TEXT[] = {I18n::CF_TXP_NORMAL, I18n::CF_TXP_AUTO, I18n::CF_TXP_LOW};
-    b += "<form method=POST action='/save/txp'>";
-    String sel = "<select name=txp>";
-    for (uint8_t i = 0; i < 3; i++)
-      cat(sel, "<option value=", i, s.txPower == i ? " selected>" : ">", I18n::t(TXP_TEXT[i]));
-    sel += "</select>";
+    static const char *const TXP_TEXT[] = {T(CF_TXP_NORMAL), T(CF_TXP_AUTO), T(CF_TXP_LOW)};
+    const String sel = join("<select name=txp>", options(TXP_TEXT, 3, 0, s.txPower), "</select>");
     // Power in use: dBm and mW, the limit of the chip, and the mode. The quarter-dBm value is rounded to a whole dBm for the table.
     static const uint8_t MW[] = {1, 1, 2, 2, 3, 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 32, 40, 50, 63, 79, 100};
     const int8_t q = Net::txPowerQ();
     const int dbm = constrain((q + 2) / 4, 0, 20);
     String now;
-    cat(now, q / 4, q % 4 ? ".5" : "", " dBm (", MW[dbm], " mW)", T(CF_TXP_OF), "20 dBm · ", I18n::t(TXP_TEXT[s.txPower]));
-    cat(b, field(I18n::CF_TXP, sel), "<p class=hint>", T(CF_TXP_HINT), "</p><table>", row(T(CF_TXP_NOW), now),
-        "</table><div class=actions><button class=g>", T(SAVE), "</button></div></form>");
+    cat(now, q / 4, q % 4 ? ".5" : "", " dBm (", MW[dbm], " mW)", T(CF_TXP_OF), "20 dBm · ", TXP_TEXT[s.txPower]);
+    cat(b, "<form method=POST action='/save/txp'>", field(T(CF_TXP), sel), "<p class=hint>", T(CF_TXP_HINT), "</p><table>",
+        row(T(CF_TXP_NOW), now), "</table>", saveActions(T(SAVE), "g"), "</form>");
   }
   // Log level: its own form, it applies at once
   {
-    static const I18n::Str LV_TEXT[] = {I18n::CF_LOGLV_E, I18n::CF_LOGLV_W, I18n::CF_LOGLV_I};
-    String sel = "<select name=lv>";
-    for (uint8_t i = 1; i <= 3; i++) cat(sel, "<option value=", i, s.logLevel == i ? " selected>" : ">", I18n::t(LV_TEXT[i - 1]));
-    cat(b, "<form method=POST action='/save/loglv'>", field(I18n::CF_LOGLV, sel + "</select>"), "<p class=hint>",
-        T(CF_LOGLV_HINT), "</p><div class=actions><button class=g>", T(SAVE), "</button></div></form>");
+    static const char *const LV_TEXT[] = {T(CF_LOGLV_E), T(CF_LOGLV_W), T(CF_LOGLV_I)};
+    cat(b, "<form method=POST action='/save/loglv'>",
+        field(T(CF_LOGLV), join("<select name=lv>", options(LV_TEXT, 3, 1, s.logLevel), "</select>")), "<p class=hint>",
+        T(CF_LOGLV_HINT), "</p>", saveActions(T(SAVE), "g"), "</form>");
   }
   // Actions: Check for updates (primary unless Install is offered), Restart apart on the right.
   // The manual file upload and the password recovery are rare: collapsed.
@@ -336,17 +301,18 @@ static void handleConfig() {
 // Password rules: "open" = no password. Else a non-empty "pass" is the new password; an empty or
 // missing one keeps the stored password (the "Change password" block was closed or JS is off).
 // The result must have 8-63 characters, so a new network needs "pass" or "open".
+// The index must still point at the network the page showed (the list may have changed)
+static bool staleNet(int i) { return i < 0 || i >= settings.netCount || settings.nets[i].ssid != server.arg("os"); }
+
 static void handleNetSave() {
   Config::Settings &s = settings;
   if (Config::netsReadOnly()) return sendError(T(CF_NET_READONLY), "/config");
   String ssid = server.arg("ssid"), pass = server.arg("pass"), si = server.arg("i");
   const bool open = server.hasArg("open");
 
-  // Editing: the index must still point at the network the page showed (the list may have changed).
-  // An edit does not change the SSID.
+  // Editing: an edit does not change the SSID.
   int i = si.length() ? si.toInt() : -1;
-  if (si.length() && (i < 0 || i >= s.netCount || s.nets[i].ssid != server.arg("os")))
-    return sendError(T(CF_NET_STALE), "/config");
+  if (si.length() && staleNet(i)) return sendError(T(CF_NET_STALE), "/config");
   if (i >= 0) ssid = s.nets[i].ssid;
 
   // The SSID is used as typed (spaces are valid in a network name); only blank is rejected
@@ -390,9 +356,7 @@ static void handleNetDel() {
   if (Config::netsReadOnly()) return sendError(T(CF_NET_READONLY), "/config");
   String si = server.arg("i");
   int i = si.toInt();
-  // The index must still point at the network the page showed (the list may have changed)
-  if (!si.length() || i < 0 || i >= s.netCount || s.nets[i].ssid != server.arg("os"))
-    return sendError(T(CF_NET_STALE), "/config");
+  if (!si.length() || staleNet(i)) return sendError(T(CF_NET_STALE), "/config");
   String name = s.nets[i].ssid;
   for (uint8_t j = i; j + 1 < s.netCount; j++) s.nets[j] = s.nets[j + 1];
   s.nets[--s.netCount] = Config::KnownNet();

@@ -7,6 +7,7 @@ Public repo: github.com/san40pan40/p5-portal (MIT). Plan / roadmap: `TODO.md` �
 - Reply to the user in **Ukrainian**. Code, comments, docs, commits in **English**.
 - UI is **English only**. We removed Ukrainian to save flash. There are no downloadable languages. Never hard-code text in pages — add it to `src/i18n_strings.h` and use `T(ID)`.
 - Never commit or read `dump/`, `tools/`, `.pio/` (third-party firmware dumps, backups, build output). Exception: `dev.py size` (and an agent that writes or runs it) may read `.pio/build/*/firmware.elf` through the toolchain `nm`. `dev.py build` keeps its last flash size in `.pio/flash_last.txt`.
+- The PlatformIO IDE rewrites `.gitignore` with its template when `platformio.ini` changes. Before each commit, check `git diff .gitignore` and restore it. `.git/info/exclude` keeps a local copy of the protective lines.
 - Commit identity is repo-local (already set). **Claude pushes** after each commit (`GIT_TERMINAL_PROMPT=0 git push`). Tags / GitHub releases / running workflows publish things — ask first.
 - Local scripts: **Python, stdlib only**, PEP 723 header, must work on Windows and macOS. Run them with `python3 scripts/<x>.py` (this Mac has no uv). No new PowerShell/bash scripts.
 - GitHub CLI: `gh`, logged in as the repo owner.
@@ -73,7 +74,7 @@ Read only the files a task needs.
 | `app_board.*` | `Board::` LED (`setActivity`, only `Board::loop` writes it), BOOT 5 s → reset passwords |
 | `dns_filter.*` | DNS in its own FreeRTOS task (lwIP sockets, `select`), rule/preset/canary/local-zone match, upstream pool + fallback resolver, answer cache in PSRAM, `Ring<DnsLogEntry,60>`, stats |
 | `dns_wire.h` | Pure DNS wire helpers: name parse, RR walk, TTL rewrite, EDNS/SOA, canary and local-zone names — has Unity tests in `test/` |
-| `dns_lock.h/.cpp` | One mutex between the DNS task (reader) and `loopTask` (writer) for rule/preset changes |
+| `dns_lock.h` | One mutex between the DNS task (reader) and `loopTask` (writer) for rule/preset changes |
 | `json_min.h`, `list_hash.h` | Pure JSON reader and the 48-bit hash + search for the preset list — have Unity tests in `test/` |
 | `rule_core.*` | `RuleCore`: pure rule-list logic (set, wildcards, match, normalize, `splitLines`) — has Unity tests in `test/` |
 | `rule_list.*` | `RuleList : RuleCore` — adds LittleFS save (`fsReplace`/`fsFree`), import/export, the web `page()` |
@@ -82,7 +83,7 @@ Read only the files a task needs.
 | `metrics.*` | 10 s samples × 360, CPU load, top 10 tables, `writeHist` |
 | `anti_bypass.*` | Wi-Fi RX hook on AP: drop :53/:853 to foreign IPs, optional DoH-IP :443 |
 | `log.*` | Event log ring in PSRAM, RTC crash tail, panic PC/backtrace, reset reason |
-| `i18n*` | UI text (English only): `X(ID, "text")` in `i18n_strings.h`, `T(ID)`. Grep the page's ID prefix and add near it. Do not read the whole file |
+| `i18n.h`, `i18n_strings.h` | UI text (English only): `X(ID, "text")` in `i18n_strings.h`, `T(ID)` is a constant string. Grep the page's ID prefix and add near it. Do not read the whole file |
 | `web/web.*` | HTML helpers (`beginPage`/`card`/`tile`/`row`/`postBtn`/`ruleTable`/`redirect`), `Web::Upload`, auth (`route`/`guarded`) |
 | `web/page_*.cpp` | `/` status, `/dns` filter, `/bypass` guard, `/config` settings + OTA + update check, `/log` event log |
 | `web/style.css`, `web/app.js` | UI components and live updates. Gzipped into `assets_gz.h` at build |

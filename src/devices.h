@@ -48,6 +48,9 @@ const char *hostName(const uint8_t *mac);                         // or nullptr
 bool        isOnline(const uint8_t *mac);
 uint32_t    lastSeenMs(const uint8_t *mac);                       // millis() of the last refresh that saw it, 0 = never
 
+// ---- Name to show ----
+const char *displayName(const uint8_t *mac);              // user name, else host name, else "" (never nullptr)
+
 // ---- By IP (last byte of the AP subnet) ----
 const char *nameForIp(uint32_t ip);                       // name of a remembered device, or nullptr
 bool        isNewIp(uint32_t ip);                         // a connected client with no record

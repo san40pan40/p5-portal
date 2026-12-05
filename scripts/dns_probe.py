@@ -66,20 +66,11 @@ def answer_ttls(pkt):
 
 def ask(ip, name, timeout=3.0):
     """One query. Returns (latency ms, answer TTLs) or (None, []) on timeout."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.settimeout(timeout)
-    qid = random.randrange(65536)
-    try:
-        t0 = time.perf_counter()
-        s.sendto(build_query(qid, name), (ip, 53))
-        while True:
-            pkt = s.recv(2048)
-            if reply_id(pkt) == qid:
-                return (time.perf_counter() - t0) * 1000, answer_ttls(pkt)
-    except (socket.timeout, ConnectionResetError):
+    t0 = time.perf_counter()
+    pkt = dev.dns_query(ip, name, timeout, tries=1)
+    if pkt is None:
         return None, []
-    finally:
-        s.close()
+    return (time.perf_counter() - t0) * 1000, answer_ttls(pkt)
 
 
 def cmd_ttl(a):

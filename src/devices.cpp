@@ -273,22 +273,21 @@ bool kick(const uint8_t *mac) {
   return false;
 }
 
-// Only addresses in the AP subnet map to a device
-static int slotForIp(uint32_t ip) {
-  if (!Config::apHost(ip)) return -1;
-  for (uint8_t i = 0; i < s_cliN; i++) {
-    if (s_cli[i].ip != ip) continue;
-    return findKnown(s_cli[i].mac);
-  }
-  return -1;
+// The name to show for a device: the user name, else the host name, else "" (never nullptr)
+const char *displayName(const uint8_t *mac) {
+  const int k = findKnown(mac);
+  if (k >= 0 && s_known[k].name[0]) return s_known[k].name;
+  const char *h = hostName(mac);
+  return h ? h : "";
 }
 
 const char *nameForIp(uint32_t ip) {
-  const int k = slotForIp(ip);
-  if (k >= 0 && s_known[k].name[0]) return s_known[k].name;
   if (!Config::apHost(ip)) return nullptr;
-  for (uint8_t i = 0; i < s_cliN; i++)       // no user name: use the host name
-    if (s_cli[i].ip == ip) return hostName(s_cli[i].mac);
+  for (uint8_t i = 0; i < s_cliN; i++)
+    if (s_cli[i].ip == ip) {
+      const char *n = displayName(s_cli[i].mac);
+      return n[0] ? n : nullptr;
+    }
   return nullptr;
 }
 

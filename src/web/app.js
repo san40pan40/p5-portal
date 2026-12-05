@@ -12,10 +12,12 @@ document.querySelectorAll('form[data-confirm]').forEach(function(f){f.onsubmit=f
 document.querySelectorAll('.sw input').forEach(function(i){i.onchange=function(){i.disabled=true;i.form.submit()}});
 // Restart page (#rs): poll until the board answers, then open "/"
 if(document.getElementById('rs'))setTimeout(function(){setInterval(function(){fetch('/',{cache:'no-store'}).then(function(){location='/'},function(){})},2000)},3000);
+// J(url, fn, err): GET a JSON API, call fn(json). Without err, a failed request is ignored.
+function J(u,f,e){fetch(u,{cache:'no-store'}).then(function(r){return r.json()}).then(f,e||function(){})}
 // Live values: elements with data-k get their text from /api/status every 5 s (only while the tab is visible).
 // A value [text, cls] also sets the colour class. After 2 failed requests in a row the header shows "offline" (data-off).
 var K=document.querySelectorAll('[data-k]'),E=0,O=document.querySelector('[data-off]');
-if(document.querySelector('main [data-k]'))setInterval(function(){if(!document.hidden)fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(E>1)O.classList.remove('bad');E=0;K.forEach(function(e){var v=j[e.dataset.k];if(v==null)return;if(v.pop){e.classList.remove('ok','warn','bad','mut');e.classList.add(v[1]);v=v[0]}e.textContent=v})},function(){if(++E==2&&O){O.textContent=O.dataset.off;O.classList.add('bad');document.querySelector('[data-k=hd]').className='dot bad'}})},5000);
+if(document.querySelector('main [data-k]'))setInterval(function(){if(!document.hidden)J('/api/status',function(j){if(E>1)O.classList.remove('bad');E=0;K.forEach(function(e){var v=j[e.dataset.k];if(v==null)return;if(v.pop){e.classList.remove('ok','warn','bad','mut');e.classList.add(v[1]);v=v[0]}e.textContent=v})},function(){if(++E==2&&O){O.textContent=O.dataset.off;O.classList.add('bad');document.querySelector('[data-k=hd]').className='dot bad'}})},5000);
 // DNS query log and event log (#lg): filter + pages of 20 in the browser, so the search covers the whole log.
 // lgf(0) = first page (new filter), lgf(-1)/lgf(1) = newer/older; texts come from #lgn data-*.
 // Filters that a page has: #lb only blocked (DNS), #ll highest level and #lt module (event log).
@@ -24,14 +26,14 @@ var lgP=0;function lgf(d){var g=function(i){return document.getElementById(i)},q
 // shows, add the lines after data-e (/log?from= gives only rows; X-End is the next data-e).
 var LG=document.querySelector('#lg[data-e]');
 function lgr(R){var h=LG.rows[0],e=document.getElementById('l0');[].slice.call(R).forEach(function(r){h.after(r);if(e)e.remove()})}
-if(LG){lgr(LG.querySelectorAll('tr[data-l]'));setInterval(function(){if(!document.hidden&&!lgP)fetch('/log?from='+LG.dataset.e,{cache:'no-store'}).then(function(r){var e=r.headers.get('X-End');if(r.ok&&e)return r.text().then(function(h){var t=document.createElement('tbody');t.innerHTML=h;lgr(t.rows);LG.dataset.e=e;lgf(0)})},function(){})},5000)}
+if(LG){lgr(LG.querySelectorAll('tr[data-l]'));setInterval(function(){if(!document.hidden&&!lgP)fetch('/log?from='+LG.dataset.e,{cache:'no-store'}).then(function(r){var e=r.headers.get('X-End');if(r.ok&&e)return r.text().then(function(h){var t=document.createElement('tbody');t.innerHTML=h;var n=t.rows.length;lgr(t.rows);LG.dataset.e=e;if(n)lgf(0)})},function(){})},5000)}
 if(document.getElementById('lg'))lgf(0);
 // History charts (section[data-hist], cards from histStart/chart in web.cpp): /api/hist on load, every 30 s
 // and when the tab becomes visible. Fixed value scale (data-y) with a light grid; the x axis spans the real data.
 // Line colour = band colour (data-b: ok/warn/bad), blue without bands. data-g: one bar per minute, the
 // second series stacks in red. Hover or tap shows the value and the time: one handler on the section.
 var H=document.querySelector('[data-hist]');
-function hs(){if(!document.hidden)fetch('/api/hist?set='+H.dataset.hist,{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){H.querySelectorAll('.ch').forEach(function(c){chr(c,j)})},function(){})}
+function hs(){if(!document.hidden)J('/api/hist?set='+H.dataset.hist,function(j){H.querySelectorAll('.ch').forEach(function(c){chr(c,j)})})}
 function tt(){H.querySelectorAll('.tt').forEach(function(t){t.hidden=true})}
 if(H){hs();setInterval(hs,30000);document.addEventListener('visibilitychange',hs);H.onpointerleave=tt;
 H.onpointermove=H.onpointerdown=function(e){var v=e.target.closest('.cv');tt();if(!v)return;var r=v.getBoundingClientRect(),x=e.clientX-r.left,p=v._p,n=p.length,i=Math.max(0,v._b?Math.min(n-1,Math.floor(x/r.width*n)):Math.round(x/r.width*(n-1))),t=v.lastChild;t.textContent=p[i];t.hidden=false;t.style.left=Math.max(90,Math.min(r.width-90,x))+'px'}}
@@ -58,5 +60,5 @@ var v=c.querySelector('.cv');if(v){v._p=p;v._b=bar}}
 // Poll every 1 s while a firmware job or a download ([data-p]) runs, every 15 s while the list waits.
 // #fwr = firmware installed: restart through the restart page.
 var F=document.querySelector('#fw[data-r],#bl[data-r]');
-if(F)setInterval(function(){fetch('/api/update',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(F.id=='bl'?j.bl!=F.dataset.r:j.state!='run')location.reload();else{var p=F.querySelector('[data-p]');if(p)p.textContent=(F.id=='bl'?j.blp:j.progress)+'%'}},function(){})},F.id=='fw'||F.querySelector('[data-p]')?1000:15000);
+if(F)setInterval(function(){J('/api/update',function(j){if(F.id=='bl'?j.bl!=F.dataset.r:j.state!='run')location.reload();else{var p=F.querySelector('[data-p]');if(p)p.textContent=(F.id=='bl'?j.blp:j.progress)+'%'}})},F.id=='fw'||F.querySelector('[data-p]')?1000:15000);
 if(document.getElementById('fwr'))document.getElementById('fwr').submit();

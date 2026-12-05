@@ -20,7 +20,7 @@ static void addRow(const char *l, size_t, void *ctx) {
   static const char LV[] = "EWID";
   const char *lv = strchr(LV, sp[1]), *tg = sp + 3, *te = strchr(tg, ' ');
   int n = lv && sp[1] ? lv - LV + 1 : 3;         // unknown letter: show as info
-  static const I18n::Str W[] = {I18n::LOG_E, I18n::LOG_W, I18n::LOG_I, I18n::LOG_D};
+  static const char *const W[] = {T(LOG_E), T(LOG_W), T(LOG_I), T(LOG_D)};
   static const char *const C[] = {"bad", "warn", "", ""};
   String tagName = te ? String(tg).substring(0, te - tg) : String(tg);
   const char *text = te ? te : "";
@@ -29,14 +29,14 @@ static void addRow(const char *l, size_t, void *ctx) {
   String when = l[4] == '-' ? String(l).substring(0, sp - l) : fmtDur(strtoul(l, nullptr, 10));
   if (l[4] == '-') when.setCharAt(10, ' ');
   cat(p, "<tr data-l=", n, " data-t=", esc(tagName), "><td class=n>", esc(when), "</td><td>",
-      tag(I18n::t(W[n - 1]), C[n - 1]), "</td><td class=mut>", esc(tagName), "</td><td>", esc(text), "</td></tr>");
-  flushPage(p, 1024);
+      tag(W[n - 1], C[n - 1]), "</td><td class=mut>", esc(tagName), "</td><td>", esc(text), "</td></tr>");
+  flushPage(p, CHUNK);
 }
 
 static void handleLog() {
   uint32_t e = Log::end();
   if (server.hasArg("from")) {                   // app.js: only the rows after `from`
-    server.sendHeader("Cache-Control", "no-store");
+    noStore();
     server.sendHeader("X-End", String(e));
     beginStream("text/html; charset=utf-8");
     Rows r;
@@ -49,10 +49,11 @@ static void handleLog() {
   // Filter row: on phones the input wraps to its own line, the selects go below it
   Rows r;
   String &p = r.p;
+  static const char *const LV[] = {T(LOG_ERRORS), T(LOG_WARNINGS), T(LOG_INFOS)};
   String sel;
   cat(sel, "<select id=ll aria-label='", T(LOG_COL_LEVEL), "' onchange=lgf(0)><option value=''>", T(LOG_ALL_LEVELS),
-      "<option value=1>", T(LOG_ERRORS), "<option value=2>", T(LOG_WARNINGS), "<option value=3>", T(LOG_INFOS),
-      "</select><select id=lt aria-label='", T(LOG_COL_TAG), "' onchange=lgf(0)><option value=''>", T(LOG_ALL_TAGS));
+      options(LV, 3, 1, 0), "</select><select id=lt aria-label='", T(LOG_COL_TAG), "' onchange=lgf(0)><option value=''>",
+      T(LOG_ALL_TAGS));
   for (const char *t : TAGS) cat(sel, "<option>", t);
   sel += "</select>";
   cat(p, card(T(LOG_CARD)), logFilter(sel), "<div class=tw><table id=lg data-e=", e, "><tr><th class=n>", T(LOG_COL_TIME),
@@ -68,7 +69,7 @@ static void handleLog() {
 // GET /api/log[?from=N]: plain text, one line each. X-End = the `from` of the next call (dev.py log -f).
 static void handleApiLog() {
   uint32_t e = Log::end();
-  server.sendHeader("Cache-Control", "no-store");
+  noStore();
   server.sendHeader("X-End", String(e));
   server.sendHeader("X-Boot", String(Log::boots()));   // dev.py log -f: a new value = the board restarted
   beginStream("text/plain; charset=utf-8");
@@ -77,7 +78,7 @@ static void handleApiLog() {
     String &p = *(String *)ctx;
     p.concat(l, n);
     p += '\n';
-    flushPage(p, 1024);
+    flushPage(p, CHUNK);
   }, &p);
   flushPage(p);
   endStream();

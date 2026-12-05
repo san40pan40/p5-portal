@@ -6,6 +6,11 @@
 
 namespace Web {
 
+static const ListUi &dohUi() {
+  static const ListUi u{dns.bypassList(), "/bypass", "/bypass", "", "DoH list", "p5-doh.txt"};
+  return u;
+}
+
 static void handleGuard() {
   bool on = AntiBypass::enabled(), dip = AntiBypass::blockDohIps();
   RuleList &bl = dns.bypassList();
@@ -41,7 +46,7 @@ static void handleGuard() {
       cat(p, "<tr class=b><td class=mut>", fmtDur((t - a.ms) / 1000), "</td><td>",
           IPAddress(ap[0], ap[1], ap[2], a.client).toString(), "</td><td>",
           IPAddress(a.dst).toString(), ":", a.port, " ", what, "</td></tr>");
-      flushPage(p, 1000);
+      flushPage(p, CHUNK);
     }
     p += "</table></div>";
   } else {
@@ -51,14 +56,14 @@ static void handleGuard() {
   flushPage(p);
 
   // ---- Editable DoH/DoT server list ----
-  cat(p, card(join(T(GD_SERVERS), " (", bl.size(), ")").c_str(), " id=list"),
+  cat(p, card(countTitle(T(GD_SERVERS), bl.size()).c_str(), " id=list"),
       "<form method=POST action='/bypass/add'><div class=row><input name=domains aria-label='", T(GD_SERVERS), "' placeholder='dns.example.com'>"
       "<button>", T(ADD), "</button></div></form><p class=hint>", T(GD_RULES_HINT), "<br><code>",
       DnsWire::FIREFOX_CANARY, "</code>", T(GD_CANARY_HINT), "</p>");
-  ruleTable(p, bl, "/bypass", "/bypass/del");
   // Restore defaults is rare and destructive: inside the Export / import block
-  cat(p, ruleIo("/bypass", join("<div class=actions>", postBtn("/bypass/reset", T(GD_RESET_LIST), "r s", nullptr, "", T(GD_RESET_CONFIRM)),
-                                "</div>")), "</section></div>");
+  listCard(p, dohUi(), join("<div class=actions>", postBtn("/bypass/reset", T(GD_RESET_LIST), "r s", nullptr, "", T(GD_RESET_CONFIRM)),
+                            "</div>"));
+  p += "</div>";
   endPage(p);
 }
 
@@ -72,10 +77,6 @@ static void handleIpToggle() {
   finishToggle("/bypass", AntiBypass::blockDohIps(), T(GD_STRICT_ON), T(GD_STRICT_OFF));
 }
 
-static void handleAdd() { ruleAdd(dns.bypassList(), "/bypass"); }
-static void handleDel() { ruleDel(dns.bypassList(), "/bypass"); }
-static void handleExport() { ruleExport(dns.bypassList(), "DoH list", "p5-doh.txt"); }
-
 static void handleReset() {
   dns.bypassList().resetToDefaults();
   redirectMsg("/bypass", T(GD_LIST_RESET));
@@ -85,10 +86,7 @@ void registerGuardPage() {
   route("/bypass",        HTTP_ANY,  handleGuard);
   route("/bypass/toggle", HTTP_POST, handleToggle);
   route("/bypass/ip",     HTTP_POST, handleIpToggle);
-  route("/bypass/add",    HTTP_POST, handleAdd);
-  route("/bypass/del",    HTTP_POST, handleDel);
-  route("/bypass/export", HTTP_GET,  handleExport);
-  routeRuleImport("/bypass/import", dns.bypassList(), "/bypass");
+  registerRuleList(dohUi());
   route("/bypass/reset",  HTTP_POST, handleReset);
 }
 

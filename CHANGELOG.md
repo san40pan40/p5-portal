@@ -28,6 +28,7 @@ The release workflow copies the section of a version into the notes of its GitHu
 ### Changed
 - UI: the header shows "offline" when the board does not answer. The Status tiles are links. The router card shows the live signal. Charts show the change as +3 or −38. A blocklist search shows "Found N of M".
 - Static IP on the network in use: the form shows the address, mask and gateway from DHCP. Tick "Static IP" and save to keep them.
+- UI terms: "Static IP", "Access point", "Subnet mask", "Disconnect" (was "Kick"), "Maximum" (Tx power), "Software restart", "Board IP", "CPU load (busiest core)" and "Upstream response time".
 
 ### Fixed
 - The allowed domains form says "Add to allowlist". Saving the access point asks for confirmation first.

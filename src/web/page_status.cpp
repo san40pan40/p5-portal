@@ -115,7 +115,7 @@ static void handleRoot() {
       p += row(T(ST_BSSID), WiFi.BSSIDstr());
     }
     p += row(T(ST_DROPS), String(Net::staDrops()));
-    p += row(T(ST_KNOWN_NETS), String(cfg.netCount));
+    p += row(T(CF_NETS_CARD), String(cfg.netCount));
     p += "</table>";
     if (sta) cat(p, "<p class=hint>", WiFi.localIP().toString(), T(ST_USE_AS_DNS), "</p>");
   }
@@ -185,13 +185,13 @@ static void handleApiStatus() {
            (unsigned)dns.statForwarded, (unsigned)dns.statFailed, (unsigned)dns.statLimited,
            (unsigned)dns.statSpoof, (unsigned)dns.statFallback, (unsigned)dns.primaryDown(),
            (unsigned)dns.statLockMiss, (unsigned)dns.stackFree(), freeRam().c_str(), chipTemp().c_str(), us.c_str(), uc);
-  server.sendHeader("Cache-Control", "no-store");
+  noStore();
   server.send(200, "application/json", j);
 }
 
 // GET /api/hist?set=sys|dns: chart history for app.js, streamed in chunks
 static void handleApiHist() {
-  server.sendHeader("Cache-Control", "no-store");
+  noStore();
   beginStream("application/json");
   Metrics::writeHist(server.arg("set") == "dns", [](const char *b, size_t n) {
     server.sendContent(b, n);

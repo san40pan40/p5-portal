@@ -12,13 +12,25 @@ namespace Web {
 // Client cell: the device name and the IP; a new device gets a link to /devices
 static String whoCell(uint32_t ip) {
   String s = IPAddress(ip).toString();
-  if (const char *nm = Devices::nameForIp(ip)) {
-    String r;
-    cat(r, "<b>", esc(nm), "</b> <small class=mut>", s, "</small>");
-    return r;
-  }
-  if (Devices::isNewIp(ip)) cat(s, " <a href='/devices'>", T(DV_ALLOW), "</a>");
+  if (const char *nm = Devices::nameForIp(ip)) return join("<b>", esc(nm), "</b> <small class=mut>", s, "</small>");
+  if (Devices::isNewIp(ip)) cat(s, " <a href='/devices'>", T(DNS_ALLOW_BTN), "</a>");
   return s;
+}
+
+// The button of a log or top-10 row. It depends on the list that matched.
+// "Allow" removes the rule that matched (rule). A preset list hit has no rule of ours:
+// "Allow" adds the name to the preset allowlist. A name with no match gets "Block".
+static String actionFor(RuleSource src, const char *domain, const char *rule) {
+  static const char BTN[] = "gh s";
+  switch (src) {
+    case RuleSource::None:      return postBtn("/dns/add", T(DNS_BLOCK_BTN), BTN, "domains", domain);
+    case RuleSource::Blocklist: return postBtn("/dns/del", T(DNS_ALLOW_BTN), BTN, "domain", rule);
+    case RuleSource::Bypass:    return postBtn("/bypass/del?back=/dns", T(DNS_ALLOW_BTN), BTN, "domain", rule);
+    case RuleSource::Preset:    return postBtn("/dns/pa/add", T(DNS_ALLOW_BTN), BTN, "domains", domain);
+    case RuleSource::Device:    return tag(T(DNS_DEVICE_TAG));   // set on /devices, no button
+    case RuleSource::Canary:    return tag(T(DNS_CANARY_TAG));   // a fixed name, no button
+  }
+  return String();
 }
 
 // Top-10 card: header row of the table (name, count, %, action), or a hint while there is no data yet
@@ -53,20 +65,24 @@ static void topEnd(String &p, int n) { p += n ? "</table></div></section>" : "</
 static String fallbackHint() {
   const IPAddress sec = dns.secondary();
   if (!(uint32_t)sec) return T(DNS_UP_FB_NONE);
-  String r;
-  cat(r, T(DNS_UP_FALLBACK), sec.toString(), dns.primaryDown() ? T(DNS_UP_FB_DOWN) : T(DNS_UP_FB_HINT));
-  return r;
+  return join(T(DNS_UP_FALLBACK), sec.toString(), dns.primaryDown() ? T(DNS_UP_FB_DOWN) : T(DNS_UP_FB_HINT));
 }
 
 // Read-only text: answer cache size and hit rate
 static String cacheHint() {
   uint32_t hit, miss;
   dns.cacheHitMiss(hit, miss);                    // hit and miss together: see dns_filter.h
-  const uint32_t all = hit + miss;
-  String r;
-  cat(r, T(DNS_CACHE), dns.cacheEntries(), T(DNS_CACHE_ENTRIES), all ? (uint32_t)((uint64_t)hit * 100 / all) : 0,
-      T(DNS_CACHE_HITS));
-  return r;
+  return join(T(DNS_CACHE), dns.cacheEntries(), T(DNS_CACHE_ENTRIES), pct(hit, hit + miss), T(DNS_CACHE_HITS));
+}
+
+// The two lists of this page. The routes of the blocklist are /dns/add ..., of the preset allowlist /dns/pa/add ...
+static const ListUi &blockUi() {
+  static const ListUi u{dns.blocklist(), "/dns", "/dns", "", "blocklist", "p5-blocklist.txt"};
+  return u;
+}
+static const ListUi &presetAllowUi() {
+  static const ListUi u{dns.presetAllow(), "/dns/pa", "/dns", "a", "preset allowlist", "p5-preset-allow.txt", T(LIST_EMPTY_PALLOW)};
+  return u;
 }
 
 static void handleDns() {
@@ -106,23 +122,16 @@ static void handleDns() {
     p += "<tr><td>";
     p += esc(d);
     topNums(p, td[i].n, dns.statBlocked);
-    // "Allow" removes the rule that matched (a truncated name may not match it any more).
-    // A preset list hit has no rule of ours: "Allow" adds the name to the preset allowlist.
-    const std::string *r = nullptr;
-    const char *act = nullptr, *fld = "domain";
-    String val;
+    // A truncated name may not match its rule any more: such a name gets no button
+    RuleSource src = RuleSource::None;
+    const char *rule = d;
     if (len < Metrics::DOMAIN_LEN - 1) {
       size_t off;
-      if ((r = dns.blocklist().match(d, len))) act = "/dns/del";
-      else if ((r = dns.bypassList().match(d, len))) act = "/bypass/del?back=/dns";
-      else if (PresetLists::match(d, len, off, ListHash::h48(d, len)) >= 0 && !dns.presetAllow().match(d, len)) {
-        act = "/dns/padd";
-        fld = "domains";
-        val = d;
-      }
-      if (r) val = r->c_str();
+      if (const std::string *r = dns.blocklist().match(d, len)) { src = RuleSource::Blocklist; rule = r->c_str(); }
+      else if (const std::string *b = dns.bypassList().match(d, len)) { src = RuleSource::Bypass; rule = b->c_str(); }
+      else if (PresetLists::match(d, len, off, ListHash::h48(d, len)) >= 0 && !dns.presetAllow().match(d, len)) src = RuleSource::Preset;
     }
-    if (act) p += postBtn(act, T(DNS_ALLOW_BTN), "gh s", fld, val);
+    if (src != RuleSource::None) p += actionFor(src, d, rule);
     p += "</td></tr>";
   }
   topEnd(p, n);
@@ -141,9 +150,10 @@ static void handleDns() {
 
   // ---- On/off and upstream | add rules (side by side) ----
   cat(p, "<div class=grid>", card(""), toggleRow(T(MENU_FILTER), dns.enabled(), "/dns/toggle"),
-      "<form method=POST action='/dns/upstream'><label class=f><span>", T(DNS_UPSTREAM_LABEL),
-      "</span><span class=row><input name=up value='", dns.upstream().toString(), "'><button>", T(SAVE),
-      "</button></span></label><p class=hint>", fallbackHint(), "</p><p class=hint>", cacheHint(), "</p></form>");
+      "<form method=POST action='/dns/upstream'>",
+      field(T(DNS_UPSTREAM_LABEL), join("<span class=row><input name=up value='", dns.upstream().toString(), "'><button>",
+                                        T(SAVE), "</button></span>")),
+      "<p class=hint>", fallbackHint(), "</p><p class=hint>", cacheHint(), "</p></form>");
   if (dns.enabled()) {                           // pause: not saved, a restart ends it
     if (const uint32_t left = dns.pauseLeftS())
       cat(p, "<p class=hint>", T(DNS_PAUSED), (left + 59) / 60, T(DNS_PAUSED_LEFT), "</p><div class=actions>",
@@ -156,9 +166,9 @@ static void handleDns() {
   p += "</section>";
   flush(true);
 
-  cat(p, card(T(DNS_BLOCK_CARD)), "<form method=POST action='/dns/add'><label class=f><span>", T(DNS_DOMAINS),
-      "</span><textarea name=domains rows=3 placeholder='ads.example.com&#10;*.tracker.net&#10;*adserver.com'></textarea>"
-      "</label><p class=hint>", T(DNS_ADD_HINT), "</p><div class=actions><button>", T(DNS_ADD_BTN), "</button></div></form>"
+  cat(p, card(T(DNS_BLOCK_CARD)), "<form method=POST action='/dns/add'>",
+      field(T(DNS_DOMAINS), "<textarea name=domains rows=3 placeholder='ads.example.com&#10;*.tracker.net&#10;*adserver.com'></textarea>"),
+      "<p class=hint>", T(DNS_ADD_HINT), "</p>", saveActions(T(DNS_ADD_BTN)), "</form>"
       "<details><summary>", T(DNS_HOWTO), "</summary><table>"
       "<tr><td><code>site.com</code></td><td>", T(DNS_RULE_PLAIN), "</td></tr>"
       "<tr><td><code>*.site.com</code></td><td>", T(DNS_RULE_SUB), "</td></tr>"
@@ -213,14 +223,7 @@ static void handleDns() {
     p += "</td><td class=a>";
     // A name that filled the log buffer is cut short: a button would add or delete the wrong rule
     bool cut = strlen(e.domain) >= sizeof(e.domain) - 1 || strlen(e.rule) >= sizeof(e.rule) - 1;
-    if (!cut) switch (e.src) {                    // the button depends on which list matched
-      case RuleSource::None:      p += postBtn("/dns/add", T(DNS_BLOCK_BTN), "gh s", "domains", e.domain); break;
-      case RuleSource::Blocklist: p += postBtn("/dns/del", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
-      case RuleSource::Bypass:    p += postBtn("/bypass/del?back=/dns", T(DNS_ALLOW_BTN), "gh s", "domain", e.rule); break;
-      case RuleSource::Device:    p += tag(T(DNS_DEVICE_TAG)); break;   // set on /devices, no button
-      case RuleSource::Canary:    p += tag(T(DNS_CANARY_TAG)); break;   // a fixed name, no button
-      case RuleSource::Preset:    p += postBtn("/dns/padd", T(DNS_ALLOW_BTN), "gh s", "domains", e.domain); break;
-    }
+    if (!cut) p += actionFor(e.src, e.domain, e.rule);
     p += "</td></tr>";
     flush();
   }
@@ -230,29 +233,15 @@ static void handleDns() {
   flush(true);
 
   // ---- Blocklist ----
-  String title;
-  cat(title, T(DNS_BLOCKLIST), " (", dns.blocklist().size(), ")");
-  p += card(title.c_str(), " id=list");
-  ruleTable(p, dns.blocklist(), "/dns", "/dns/del");
-  cat(p, ruleIo("/dns"), "</section>");
+  p += card(countTitle(T(DNS_BLOCKLIST), dns.blocklist().size()).c_str(), " id=list");
+  listCard(p, blockUi());
   flush(true);
 
   // ---- Names allowed from the preset lists ----
-  title = "";
-  cat(title, T(DNS_PALLOW), " (", dns.presetAllow().size(), ")");
-  cat(p, card(title.c_str(), " id=alist"), "<p class=hint>", T(DNS_PALLOW_HINT), "</p>");
-  ruleTable(p, dns.presetAllow(), "/dns", "/dns/pdel", "a", T(LIST_EMPTY_PALLOW));
-  cat(p, ruleIo("/dns/pa"), "</section>");
+  cat(p, card(countTitle(T(DNS_PALLOW), dns.presetAllow().size()).c_str(), " id=alist"), "<p class=hint>", T(DNS_PALLOW_HINT), "</p>");
+  listCard(p, presetAllowUi());
   endPage(p);
 }
-
-static void handleAdd() { ruleAdd(dns.blocklist(), "/dns"); }
-static void handleDel() { ruleDel(dns.blocklist(), "/dns"); }
-static void handleExport() { ruleExport(dns.blocklist(), "blocklist", "p5-blocklist.txt"); }
-
-static void handlePAdd() { ruleAdd(dns.presetAllow(), "/dns"); }
-static void handlePDel() { ruleDel(dns.presetAllow(), "/dns"); }
-static void handlePExport() { ruleExport(dns.presetAllow(), "preset allowlist", "p5-preset-allow.txt"); }
 
 static void handleToggle() {
   dns.setEnabled(!dns.enabled());
@@ -278,8 +267,13 @@ static void handleResume() {
 static void handleList() {
   if (server.arg("id") != PresetLists::ID) return sendError(T(BL_UNKNOWN), "/dns");
   const bool on = PresetLists::info().state == PresetLists::OFF;
-  if (uint32_t need = PresetLists::setEnabled(on))
-    return sendError(T(FW_E_SPACE) + String(need) + T(FW_E_SPACE_FREE) + PresetLists::freeKb() + T(FW_E_SPACE_OFF), "/dns");
+  if (uint32_t need = PresetLists::setEnabled(on)) {
+    NetFetch::Status st;                          // the same text as a refused download
+    st.err = NetFetch::E_SPACE;
+    st.code = need;
+    snprintf(st.detail, sizeof(st.detail), "%u", (unsigned)PresetLists::freeKb());
+    return sendError(fetchErrText(st), "/dns");
+  }
   redirectMsg("/dns", on ? T(BL_ON) : T(BL_OFF));
 }
 
@@ -295,14 +289,8 @@ static void handleUpstream() {
 
 void registerDnsPage() {
   route("/dns",          HTTP_ANY,  handleDns);
-  route("/dns/add",      HTTP_POST, handleAdd);
-  route("/dns/del",      HTTP_POST, handleDel);
-  route("/dns/export",   HTTP_GET,  handleExport);
-  routeRuleImport("/dns/import", dns.blocklist(), "/dns");
-  route("/dns/padd",     HTTP_POST, handlePAdd);
-  route("/dns/pdel",     HTTP_POST, handlePDel);
-  route("/dns/pa/export", HTTP_GET, handlePExport);
-  routeRuleImport("/dns/pa/import", dns.presetAllow(), "/dns");
+  registerRuleList(blockUi());
+  registerRuleList(presetAllowUi());
   route("/dns/toggle",   HTTP_POST, handleToggle);
   route("/dns/safe",     HTTP_POST, handleSafe);
   route("/dns/pause",    HTTP_POST, handlePause);

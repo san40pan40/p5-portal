@@ -220,21 +220,28 @@ def answer_ips(pkt):
         return []
 
 
-def dns_a(name):
-    """Sends an A query to the board on UDP port 53. Returns the IPv4 answers, or None if no answer."""
+def dns_query(ip, name, timeout=3.0, tries=2):
+    """Sends an A query to ip on UDP port 53. Returns the reply packet, or None if no answer."""
     qid = random.randrange(65536)
     q = build_query(qid, name)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.settimeout(3)
-        for _ in range(2):
+        s.settimeout(timeout)
+        for _ in range(tries):
             try:
                 s.sendto(q, (ip, 53))
-                r, _ = s.recvfrom(1500)
+                while True:
+                    r = s.recv(2048)
+                    if reply_id(r) == qid:
+                        return r
             except OSError:
                 continue
-            if reply_id(r) == qid:
-                return [socket.inet_ntoa(a) for a in answer_ips(r)]
     return None
+
+
+def dns_a(name):
+    """Sends an A query to the board. Returns the IPv4 answers, or None if no answer."""
+    r = dns_query(ip, name)
+    return None if r is None else [socket.inet_ntoa(a) for a in answer_ips(r)]
 
 
 # ---------------------------------------------------------------- commands
@@ -347,13 +354,13 @@ def check_dns_extras(blocked):
             out(f"FAIL DNS: SafeSearch answer for www.google.com is {safe}")
             bad += 1
         # Preset allowlist: a rule can be added, is listed and can be removed
-        post("/dns/padd", "domains=" + name)
+        post("/dns/pa/add", "domains=" + name)
         if name not in page():
             out("FAIL /dns: preset allowlist add")
             bad += 1
     finally:
         post("/dns/resume")
-        post("/dns/pdel", "domain=" + name)
+        post("/dns/pa/del", "domain=" + name)
         if dns_switch_on(page(), "/dns/safe") != was_on:
             post("/dns/safe")
         html = page()
@@ -391,9 +398,7 @@ def cmd_check():
     if not ads or "0.0.0.0" not in ads:
         # The filter switch is the /dns/toggle form: its checkbox has "checked" when the filter is on.
         html = request("/dns")[2].decode("utf-8", "replace")
-        a = html.find("action='/dns/toggle'")
-        b = html.find("</form>", a)
-        if a >= 0 and b > a and " checked" not in html[a:b]:
+        if "action='/dns/toggle'" in html and not dns_switch_on(html, "/dns/toggle"):
             out("WARN DNS: filter is switched OFF in the panel - blocking not tested")
         else:
             out("FAIL DNS: doubleclick.net not blocked")
