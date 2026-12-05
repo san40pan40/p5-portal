@@ -55,12 +55,16 @@ static bool deviceDrop(const uint8_t *b, uint16_t len) {
   uint32_t src, dst;
   memcpy(&src, ip + 12, 4);
   memcpy(&dst, ip + 16, 4);
-  if (src && src != lease) return true;                   // foreign source IP
+  // No lease known (a device that is not remembered, or no DHCP yet): treat it as mode 1.
   if (!lease) mode = Devices::NO_INTERNET;
+  // Mode 1: only the board itself and broadcasts. The source IP is not checked: a device that is
+  // not remembered has no known lease, and its DHCP renew (unicast from its own IP) must pass.
   if (mode == Devices::NO_INTERNET) {
     if (dst == s_apIp || dst == 0xFFFFFFFFu) return false;
     return !((dst >> 24) == 0xFF && Config::sameNet24(dst, s_apIp));   // subnet broadcast
   }
+  // Mode 2 with a known lease: a foreign source IP could get the DNS answers of another device
+  if (src && src != lease) return true;
   const int ihl = (ip[0] & 0x0F) * 4;
   if (ihl < 20 || 14 + ihl + 4 > len || (ip[6] & 0x1F) || ip[7]) return false;
   if (ip[9] != 6 && ip[9] != 17) return false;
