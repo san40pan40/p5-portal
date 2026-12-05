@@ -1,6 +1,7 @@
 #include "anti_bypass.h"
 #include "ring.h"
 #include "devices.h"
+#include "dhcp_min.h"
 #include "app_config.h"
 #include <WiFi.h>
 #include <esp_netif.h>
@@ -43,7 +44,7 @@ static bool isDohIp(uint32_t ip) {
 // Device modes (the Guard switch does not matter here). Key = source MAC of the frame.
 // Mode 1, or no lease known yet: only ARP and IPv4 to the AP or to broadcast pass.
 // Mode 2: DNS to a foreign server, DoT and DoH IPs drop.
-// For modes 1 and 2 the source IP must be the leased IP (or 0.0.0.0 for DHCP): a static IP does not help.
+// Mode 2: the source IP must be the leased IP (or 0.0.0.0 for DHCP). Mode 1: see the source IP check below.
 static bool deviceDrop(const uint8_t *b, uint16_t len) {
   if (len < 14) return false;
   uint32_t lease;
@@ -57,11 +58,17 @@ static bool deviceDrop(const uint8_t *b, uint16_t len) {
   memcpy(&dst, ip + 16, 4);
   // No lease known (a device that is not remembered, or no DHCP yet): treat it as mode 1.
   if (!lease) mode = Devices::NO_INTERNET;
-  // Mode 1: only the board itself and broadcasts. The source IP is not checked: a device that is
-  // not remembered has no known lease, and its DHCP renew (unicast from its own IP) must pass.
+  // Mode 1: only the board itself and broadcasts.
   if (mode == Devices::NO_INTERNET) {
-    if (dst == s_apIp || dst == 0xFFFFFFFFu) return false;
-    return !((dst >> 24) == 0xFF && Config::sameNet24(dst, s_apIp));   // subnet broadcast
+    if (dst != s_apIp && dst != 0xFFFFFFFFu && !((dst >> 24) == 0xFF && Config::sameNet24(dst, s_apIp)))
+      return true;
+    // Source IP: the board DNS finds the mode by the IP. An IP with mode 0 (no lease, or a lease of a
+    // mode-0 device) would get full DNS (a DNS tunnel). Allow only 0.0.0.0, an IP that has a restricted
+    // mode, and DHCP to the board (a renew in the first seconds, before the IP table has the lease).
+    if (!src || (Config::apHost(src) && Devices::modeForIp(src) != Devices::NORMAL)) return false;
+    const int ihl = (ip[0] & 0x0F) * 4;
+    return !(ip[9] == 17 && ihl >= 20 && 14 + ihl + 4 <= len && dst == s_apIp &&
+             ((ip[ihl + 2] << 8) | ip[ihl + 3]) == 67);
   }
   // Mode 2 with a known lease: a foreign source IP could get the DNS answers of another device
   if (src && src != lease) return true;
@@ -105,6 +112,14 @@ static bool shouldDrop(const uint8_t *b, uint16_t len) {
 // Our hook: the Wi-Fi driver calls it for EVERY frame from AP clients.
 // It must be very fast — just a few comparisons.
 static esp_err_t rxHook(void *buffer, uint16_t len, void *eb) {
+  {   // DHCP always passes. A client message with a host name goes to the Devices table.
+    const uint8_t *b = (const uint8_t *)buffer;
+    if (len >= 14 + 20 + 8 + 240 && b[12] == 0x08 && b[13] == 0x00 && b[23] == 17) {   // cheap test first
+      uint8_t mac[6];
+      char name[DhcpMin::HOST_LEN];
+      if (DhcpMin::hostName(b, len, mac, name)) Devices::postHostName(mac, name);
+    }
+  }
   if (deviceDrop((const uint8_t *)buffer, len) ||
       (s_enabled && shouldDrop((const uint8_t *)buffer, len))) {
     esp_wifi_internal_free_rx_buffer(eb);              // dropped: free the driver buffer

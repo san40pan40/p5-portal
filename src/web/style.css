@@ -38,6 +38,8 @@ h3.sub{margin-top:8px}
 .cb{display:inline-flex;align-items:center;gap:8px;cursor:pointer;align-self:flex-start}
 input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--acc)}
 input:not([type=checkbox]),select,textarea{display:block;width:100%;height:var(--h);margin:0;padding:0 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--hd);color:var(--txt);font:inherit}
+/* Own select arrow: the native one ignores padding-right in Safari and touches the border */
+select{-webkit-appearance:none;appearance:none;padding-right:36px;background:var(--hd) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238aa4c4' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center}
 textarea{height:auto;padding:8px 12px;resize:vertical}
 input[type=file]{padding:3px;line-height:32px}
 ::file-selector-button{height:32px;margin-right:12px;padding:0 12px;border:0;border-radius:6px;background:#334155;color:#fff;font:inherit;cursor:pointer}

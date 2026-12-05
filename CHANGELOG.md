@@ -8,6 +8,8 @@ The release workflow copies the section of a version into the notes of its GitHu
 ## [Unreleased]
 
 ### Added
+- Devices page: a new device can be remembered without internet ("Remember"), not only allowed.
+- Devices page: shows the DHCP host name of each device, a "random" tag for private MAC addresses, online or offline state and the last seen time. The host name also shows in the DNS log.
 - Status page: chip temperature in the system card. It updates every 10 s.
 - DNS page: pause the filter for 10 minutes or 1 hour, with a Resume button. A restart ends the pause. Device modes and the Guard stay on.
 - DNS log: an "Allow" button for names that a preset list blocks. The allowed names have their own list with import and export. Your own blocklist still wins.

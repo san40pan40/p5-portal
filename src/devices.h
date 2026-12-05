@@ -31,7 +31,7 @@ void loop();          // every 5 s: join the station list with the DHCP leases
 uint8_t knownCount();
 const Known &known(uint8_t i);
 int  findKnown(const uint8_t *mac);                       // index or -1
-bool remember(const uint8_t *mac, const char *name);      // false: the table is full or MAC known
+bool remember(const uint8_t *mac, const char *name, uint8_t mode = 0);   // false: full or MAC known; empty name = host name
 bool rename(const uint8_t *mac, const char *name);
 bool forget(const uint8_t *mac);
 bool setMode(const uint8_t *mac, uint8_t mode);
@@ -41,6 +41,12 @@ bool parseMac(const char *s, uint8_t *mac);              // "AA:BB:CC:DD:EE:FF"
 uint8_t       clientCount();
 const Client &client(uint8_t i);
 bool          kick(const uint8_t *mac);                   // deauth only: the client can rejoin at once
+
+// ---- DHCP host names (RAM only) ----
+void        postHostName(const uint8_t *mac, const char *name);   // Wi-Fi task: queue only, never blocks
+const char *hostName(const uint8_t *mac);                         // or nullptr
+bool        isOnline(const uint8_t *mac);
+uint32_t    lastSeenMs(const uint8_t *mac);                       // millis() of the last refresh that saw it, 0 = never
 
 // ---- By IP (last byte of the AP subnet) ----
 const char *nameForIp(uint32_t ip);                       // name of a remembered device, or nullptr
