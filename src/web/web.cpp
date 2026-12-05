@@ -319,6 +319,7 @@ void sendRestartPage(const char *heading, const String &apSsid) {
   sendPage(T(RESTART_TITLE), "", b, 200, "<meta http-equiv=refresh content='12;url=/'>");
   delay(800);
   confirmNow();                                  // marks the RUNNING image only, never a new OTA image
+  Log::flush();                                  // keep the last lines of this run
   ESP.restart();
 }
 

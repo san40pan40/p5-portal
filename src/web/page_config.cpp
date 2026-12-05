@@ -308,6 +308,14 @@ static void handleConfig() {
     cat(b, field(I18n::CF_TXP, sel), "<p class=hint>", T(CF_TXP_HINT), "</p><table>", row(T(CF_TXP_NOW), now),
         "</table><div class=actions><button class=g>", T(SAVE), "</button></div></form>");
   }
+  // Log level: its own form, it applies at once
+  {
+    static const I18n::Str LV_TEXT[] = {I18n::CF_LOGLV_E, I18n::CF_LOGLV_W, I18n::CF_LOGLV_I};
+    String sel = "<select name=lv>";
+    for (uint8_t i = 1; i <= 3; i++) cat(sel, "<option value=", i, s.logLevel == i ? " selected>" : ">", I18n::t(LV_TEXT[i - 1]));
+    cat(b, "<form method=POST action='/save/loglv'>", field(I18n::CF_LOGLV, sel + "</select>"), "<p class=hint>",
+        T(CF_LOGLV_HINT), "</p><div class=actions><button class=g>", T(SAVE), "</button></div></form>");
+  }
   // Actions: Check for updates (primary unless Install is offered), Restart apart on the right.
   // The manual file upload and the password recovery are rare: collapsed.
   const bool inst = fwBlock(b);
@@ -421,6 +429,16 @@ static void handleSaveTxp() {
   redirectMsg("/config", T(CF_SAVED));
 }
 
+// Log level: saved and applied at once, no restart
+static void handleSaveLogLevel() {
+  const long v = server.arg("lv").toInt();
+  if (v < Log::ERR || v > Log::INFO) return redirect("/config");
+  settings.logLevel = v;
+  Log::level = v;
+  Config::saveLogLevel();
+  redirectMsg("/config", T(CF_SAVED));
+}
+
 // Login and password. An empty or missing password keeps the current one. A ':' cannot be in a Basic Auth login.
 static void handleSaveWeb() {
   Config::Settings &s = settings;
@@ -506,6 +524,7 @@ void registerConfigPage() {
   route("/net/scan", HTTP_POST, handleNetScan);
   route("/save/ap",  HTTP_POST, handleSaveAp);
   route("/save/txp", HTTP_POST, handleSaveTxp);
+  route("/save/loglv", HTTP_POST, handleSaveLogLevel);
   route("/save/web", HTTP_POST, handleSaveWeb);
   route("/save/web/auth", HTTP_POST, handleWebAuth);
   route("/save/led",      HTTP_POST, handleLed);

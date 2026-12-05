@@ -106,7 +106,7 @@ void setup() {
   LOGI("sys", "firmware marker %s", NetFetch::P5_FW_MAGIC);
 
   // Filesystem for the rule lists. true = format on first boot
-  if (!LittleFS.begin(true)) LOGE("sys", "LittleFS mount failed");
+  if (!Log::fsMounted()) LOGE("sys", "LittleFS mount failed");   // Log::begin() mounts it
 
   Net::begin();
 

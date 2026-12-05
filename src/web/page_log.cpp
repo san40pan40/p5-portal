@@ -7,7 +7,7 @@ namespace Web {
 
 static const char *const TAGS[] = {"sys", "cfg", "net", "dns", "list", "ota", "web", "idf", "dev"};
 
-// One log line "  12.345 W net  text" -> one table row. data-l = level (1..4), data-t = tag.
+// One log line "  12.345 W net  text" or "2026-12-05T14:03:22 W net  text" -> one table row. data-l = level (1..4), data-t = tag.
 struct Rows { String p; bool any = false; };
 
 static void addRow(const char *l, size_t, void *ctx) {
@@ -25,7 +25,10 @@ static void addRow(const char *l, size_t, void *ctx) {
   String tagName = te ? String(tg).substring(0, te - tg) : String(tg);
   const char *text = te ? te : "";
   while (*text == ' ') text++;
-  cat(p, "<tr data-l=", n, " data-t=", esc(tagName), "><td class=n>", esc(fmtDur(strtoul(l, nullptr, 10))), "</td><td>",
+  // The time is the uptime "12.345" or a UTC date "2026-12-05T14:03:22"
+  String when = l[4] == '-' ? String(l).substring(0, sp - l) : fmtDur(strtoul(l, nullptr, 10));
+  if (l[4] == '-') when.setCharAt(10, ' ');
+  cat(p, "<tr data-l=", n, " data-t=", esc(tagName), "><td class=n>", esc(when), "</td><td>",
       tag(I18n::t(W[n - 1]), C[n - 1]), "</td><td class=mut>", esc(tagName), "</td><td>", esc(text), "</td></tr>");
   flushPage(p, 1024);
 }
@@ -47,7 +50,7 @@ static void handleLog() {
   Rows r;
   String &p = r.p;
   String sel;
-  cat(sel, "<select id=ll aria-label='", T(LOG_COL_LEVEL), "' onchange=lgf(0)><option value=9>", T(LOG_ALL_LEVELS),
+  cat(sel, "<select id=ll aria-label='", T(LOG_COL_LEVEL), "' onchange=lgf(0)><option value=''>", T(LOG_ALL_LEVELS),
       "<option value=1>", T(LOG_ERRORS), "<option value=2>", T(LOG_WARNINGS), "<option value=3>", T(LOG_INFOS),
       "</select><select id=lt aria-label='", T(LOG_COL_TAG), "' onchange=lgf(0)><option value=''>", T(LOG_ALL_TAGS));
   for (const char *t : TAGS) cat(sel, "<option>", t);

@@ -1,10 +1,12 @@
 #pragma once
 /*
  * Log — one event log for all modules: LOGE / LOGW / LOGI / LOGD(tag, fmt, ...).
- * Tag = module: sys, cfg, net, dns, list, ota, web, idf, dev. A line: "uptime level tag text".
+ * Tag = module: sys, cfg, net, dns, list, ota, web, idf, dev. A line: "time level tag text".
+ * The time is the uptime ("12.345") until the clock is set by NTP, then UTC ("2026-12-05T14:03:22").
  * Lines go to a ring in PSRAM (old lines are overwritten) and to Serial.
- * The last 4 KB also go to RTC memory. They stay after a crash or a software restart,
- * and the next run starts its log with them. Writes are thread-safe and never allocate.
+ * Log::loop() appends them to /log0.txt in LittleFS (/log1.txt = older file, 32 KB each). The next run
+ * loads these files into the ring first. The last 4 KB also go to RTC memory, for a crash before the save.
+ * Writes are thread-safe and never allocate. Only loopTask does file I/O.
  * Do not call it from an ISR or from the Wi-Fi RX hook (anti_bypass).
  */
 #include <Arduino.h>
@@ -15,8 +17,10 @@ namespace Log {
 enum Level : uint8_t { ERR = 1, WARN, INFO, DBG };
 extern uint8_t level;          // lines above this level are not stored (default INFO)
 
-void begin();                  // first in setup(): ring, previous run tail, boot line, IDF capture
-void loop();                   // once each hour: heap and stack marks
+void begin();                  // first in setup(): mounts LittleFS, ring, saved lines, previous run tail, boot line, IDF capture
+void loop();                   // saves new lines to flash, starts NTP, writes heap and stack marks every 6 h
+void flush();                  // save the new lines now (loopTask only). Call it before ESP.restart()
+bool fsMounted();              // LittleFS is mounted (Log::begin() does it)
 void write(Level lv, const char *tag, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 
 // Calls f(line, len, ctx) for each complete line in [from, to), without the newline. from = 0: the oldest line.

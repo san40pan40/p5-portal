@@ -4,7 +4,11 @@
 #include <esp_rom_crc.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
+#include <LittleFS.h>
+#include <time.h>
 #include "i18n.h"
+#include "app_network.h"      // internetOk(): start NTP
+#include "rule_list.h"        // fsFree(), fsChanged()
 
 namespace Log {
 
@@ -31,6 +35,17 @@ static RTC_NOINIT_ATTR RtcLog r;
 static uint32_t hdrCrc() { return esp_rom_crc32_le(0, (const uint8_t *)&r, 12); }
 static IRAM_ATTR uint32_t panicCrc() { return esp_rom_crc32_le(0, (const uint8_t *)&r.pc, 9 * 4 + 32); }
 
+// ---- Flash copy: /log0.txt (current) and /log1.txt (older). A file is rotated at FILE_MAX bytes. ----
+static constexpr const char *P0 = "/log0.txt", *P1 = "/log1.txt";
+static constexpr uint32_t FILE_MAX = 32768, MIN_FREE = 8192, KEEP_S = 7UL * 86400;
+static constexpr time_t MIN_TIME = 1735689600;  // 2025-01-01: an earlier clock is not set yet
+static bool s_fsOk;                     // LittleFS is mounted
+static uint32_t s_saved;                // ring position up to which lines are in the file
+static uint32_t s_sz0;                  // size of /log0.txt
+static uint32_t s_lastFlush;            // millis() of the last flush
+static volatile bool s_urgent;          // a warning or an error came: save soon
+static bool s_warnedFull, s_ntp, s_timeOk;
+
 static esp_reset_reason_t s_reason;
 static vprintf_like_t s_idfOut;         // the original IDF log output (console)
 static void onPanic(arduino_panic_info_t *info, void *);
@@ -53,11 +68,20 @@ static void append(const char *b, size_t n, bool rtc) {
   portEXIT_CRITICAL_SAFE(&s_mux);
 }
 
-// Line header "  12.345 W net  " into b; returns its length
+// Line header "  12.345 W net  " (uptime) or "2026-12-05T14:03:22 W net  " (UTC, clock set) into b; returns its length
 static size_t header(char *b, size_t cap, Level lv, const char *tag) {
-  uint32_t ms = millis();
-  int h = snprintf(b, cap, "%5lu.%03u %c %-4s ", (unsigned long)(ms / 1000), (unsigned)(ms % 1000),
-                   "?EWID"[lv <= DBG ? lv : 0], tag);
+  const char L = "?EWID"[lv <= DBG ? lv : 0];
+  time_t t = time(nullptr);
+  int h;
+  if (t >= MIN_TIME) {
+    struct tm tm;
+    gmtime_r(&t, &tm);
+    h = snprintf(b, cap, "%04d-%02d-%02dT%02d:%02d:%02d %c %-4s ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+                 tm.tm_hour, tm.tm_min, tm.tm_sec, L, tag);
+  } else {
+    uint32_t ms = millis();
+    h = snprintf(b, cap, "%5lu.%03u %c %-4s ", (unsigned long)(ms / 1000), (unsigned)(ms % 1000), L, tag);
+  }
   return h < 0 ? 0 : min<size_t>(h, cap - 1);
 }
 
@@ -73,7 +97,9 @@ static size_t finish(char *b, size_t cap, size_t h, int t) {
 // Web warnings (refused requests) can come in floods: keep them out of the RTC tail, it keeps crash evidence
 static void put(const char *b, size_t n, Level lv, const char *tag, bool serial) {
   if (serial) Serial.write((const uint8_t *)b, n);
-  append(b, n, !(lv == WARN && !strcmp(tag, "web")));
+  const bool web = lv == WARN && !strcmp(tag, "web");
+  if (lv <= WARN && strcmp(tag, "web")) s_urgent = true;   // refused web requests can come in floods: not urgent
+  append(b, n, !web);
 }
 
 void write(Level lv, const char *tag, const char *fmt, ...) {
@@ -87,16 +113,16 @@ void write(Level lv, const char *tag, const char *fmt, ...) {
   put(b, finish(b, sizeof(b), h, t), lv, tag, true);
 }
 
-// Only into the main ring (the mark after the previous run tail)
+// The mark after the previous run lines
 static void mark(const char *text) {
   char b[96];
   size_t h = header(b, sizeof(b), INFO, "sys");
   int t = snprintf(b + h, sizeof(b) - h - 1, "%s", text);
-  append(b, finish(b, sizeof(b), h, t), false);
+  append(b, finish(b, sizeof(b), h, t), true);   // also in the RTC tail: a crash before the next save keeps it
 }
 
 // IDF messages ("E (123) wifi: text"): the console still gets them; errors and warnings also go to the ring.
-// One buffer: the IDF text goes in at offset 24, then our header goes just before "wifi: text".
+// One buffer: the IDF text goes in at offset 32, then our header goes just before "wifi: text".
 static int idfHook(const char *fmt, va_list ap) {
   va_list a2;
   va_copy(a2, ap);
@@ -104,10 +130,10 @@ static int idfHook(const char *fmt, va_list ap) {
   static volatile bool busy;            // no loop if our own output makes an IDF message
   if (!xPortInIsrContext() && !busy && s_buf) {
     busy = true;
-    char b[184];
-    char *p = b + 24;
-    int t = vsnprintf(p, sizeof(b) - 24 - 1, fmt, a2);
-    if (t > (int)sizeof(b) - 26) t = sizeof(b) - 26;
+    char b[192];
+    char *p = b + 32;
+    int t = vsnprintf(p, sizeof(b) - 32 - 1, fmt, a2);
+    if (t > (int)sizeof(b) - 34) t = sizeof(b) - 34;
     if (*p == '\033') p = strchr(p, 'm') ? strchr(p, 'm') + 1 : p;   // colour code
     char *x = (p[0] == 'E' || p[0] == 'W') && p[1] == ' ' ? strstr(p, ") ") : nullptr;
     if (x && t > 0) {
@@ -115,7 +141,7 @@ static int idfHook(const char *fmt, va_list ap) {
       if (char *e = strchr(x, '\033')) *e = 0;   // colour reset at the end
       char *s = x + 2;                  // "wifi: text"
       int len = strlen(s);
-      char hd[24];
+      char hd[32];
       size_t h = header(hd, sizeof(hd), lv, "idf");
       if (lv <= level && (size_t)(s - b) >= h) {
         memcpy(s - h, hd, h);
@@ -172,10 +198,144 @@ void forEach(uint32_t from, uint32_t to, LineFn f, void *ctx) {
   }
 }
 
+bool fsMounted() { return s_fsOk; }
+
 void clear() {
   portENTER_CRITICAL(&s_mux);
   s_clear = s_end;
+  s_saved = s_end;
   portEXIT_CRITICAL(&s_mux);
+  if (s_fsOk) {                         // the saved lines go too, else they come back after a restart
+    LittleFS.remove(P0);
+    LittleFS.remove(P1);
+    s_sz0 = 0;
+    fsChanged();
+  }
+}
+
+// ---- Save to flash (loopTask only) ----
+
+// "2026-12-05T14:03:22 ..." -> seconds since 1970 (UTC). No scanf: it is big.
+static bool parseDate(const char *l, size_t n, time_t &out) {
+  if (n < 21 || l[4] != '-' || l[7] != '-' || l[10] != 'T' || l[13] != ':' || l[16] != ':' || l[19] != ' ') return false;
+  int v[6], k = 0;
+  for (int i : {0, 5, 8, 11, 14, 17}) {
+    if (l[i] < '0' || l[i] > '9' || l[i + 1] < '0' || l[i + 1] > '9') return false;
+    v[k++] = (l[i] - '0') * 10 + (l[i + 1] - '0');
+  }
+  int y = (l[0] - '0') * 1000 + (l[1] - '0') * 100 + (l[2] - '0') * 10 + (l[3] - '0');
+  if (y < 2025 || v[1] < 1 || v[1] > 12 || v[2] < 1 || v[2] > 31) return false;
+  // Days since 1970 (civil date algorithm)
+  int m = v[1], yy = m <= 2 ? y - 1 : y;
+  int era = yy / 400, yoe = yy - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + v[2] - 1;
+  long days = (long)era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468 + 0;
+  out = (time_t)days * 86400 + v[3] * 3600 + v[4] * 60 + v[5];
+  return true;
+}
+
+// Date of the last dated line of a file. false = no dated line (the clock was not set yet).
+static bool lastDate(const char *path, time_t &out) {
+  File f = LittleFS.open(path, "r");
+  if (!f) return false;
+  char b[513];
+  size_t sz = f.size(), at = sz > 512 ? sz - 512 : 0;
+  f.seek(at);
+  size_t n = f.read((uint8_t *)b, 512);
+  f.close();
+  b[n] = 0;
+  bool ok = false;
+  for (char *l = b; l && *l;) {
+    char *nl = strchr(l, '\n');
+    time_t t;
+    if (nl && parseDate(l, nl - l, t)) {
+      out = t;
+      ok = true;
+    }
+    l = nl ? nl + 1 : nullptr;
+  }
+  return ok;
+}
+
+// Remove the older file when its last line is older than 7 days. Lines with no date count by size only.
+static void retention() {
+  time_t now = time(nullptr), last;
+  if (!s_fsOk || now < MIN_TIME || !LittleFS.exists(P1) || !lastDate(P1, last)) return;
+  if (now - last > (time_t)KEEP_S) {
+    LittleFS.remove(P1);
+    fsChanged();
+  }
+}
+
+static void rotate() {
+  LittleFS.remove(P1);
+  LittleFS.rename(P0, P1);
+  s_sz0 = 0;
+  fsChanged();
+  retention();
+}
+
+void flush() {
+  s_urgent = false;
+  s_lastFlush = millis();
+  if (!s_buf || !s_fsOk) return;
+  bool more;
+  portENTER_CRITICAL(&s_mux);
+  more = s_saved < s_end;
+  portEXIT_CRITICAL(&s_mux);
+  if (!more) return;
+  if (fsFree() < MIN_FREE) {            // no space: skip the write, tell it once
+    if (!s_warnedFull) {
+      s_warnedFull = true;
+      LOGW("sys", "flash is full: new log lines are not saved");
+    }
+    return;
+  }
+  File f;
+  char ch[512];
+  bool skipping = false;                // the ring went past the saved position: drop the cut first line
+  for (;;) {
+    uint32_t got;
+    portENTER_CRITICAL(&s_mux);
+    uint32_t lo = s_end > s_size ? s_end - s_size : 0;
+    if (s_saved < lo) {
+      s_saved = lo;
+      skipping = s_buf[(lo - 1) & (s_size - 1)] != '\n';
+    }
+    got = min<uint32_t>(sizeof(ch), s_end - s_saved);
+    for (uint32_t i = 0; i < got; i++) ch[i] = s_buf[(s_saved + i) & (s_size - 1)];
+    portEXIT_CRITICAL(&s_mux);
+    if (!got) break;
+    uint32_t off = 0, last = 0;         // write ch[off, last): whole lines only
+    if (skipping) {
+      while (off < got && ch[off] != '\n') off++;
+      if (off == got) { s_saved += got; continue; }
+      off++;
+      skipping = false;
+    }
+    for (uint32_t i = off; i < got; i++) if (ch[i] == '\n') last = i + 1;
+    if (last <= off) {
+      if (got < sizeof(ch)) break;      // no complete line yet
+      s_saved += got;                   // a line longer than the chunk: cannot happen, but never loop
+      continue;
+    }
+    if (s_sz0 >= FILE_MAX) {
+      if (f) f.close();
+      f = File();
+      rotate();
+    }
+    if (!f) f = LittleFS.open(P0, "a");
+    if (!f || f.write((const uint8_t *)ch + off, last - off) != last - off) {
+      if (!s_warnedFull) {
+        s_warnedFull = true;
+        LOGW("sys", "log write to flash failed: new lines are not saved");
+      }
+      break;
+    }
+    s_sz0 += last - off;
+    s_saved += last;
+  }
+  if (f) f.close();
+  fsChanged();
 }
 
 static bool s_rolledBack;
@@ -203,8 +363,52 @@ bool resetBad() {
          s_reason == ESP_RST_WDT || s_reason == ESP_RST_BROWNOUT;
 }
 
+// Copies the saved files into the ring, the older file first. At most half of the ring: new lines need room.
+// Returns true when the ring has lines from the files.
+static bool loadSaved() {
+  File a = LittleFS.open(P1, "r"), b = LittleFS.open(P0, "r");
+  uint32_t sa = a ? a.size() : 0, sb = b ? b.size() : 0, limit = s_size / 2;
+  s_sz0 = sb;
+  uint32_t drop = sa + sb > limit ? sa + sb - limit : 0;   // bytes to skip at the start
+  bool any = false;
+  char ch[256];
+  for (int k = 0; k < 2; k++) {
+    File &f = k ? b : a;
+    uint32_t sz = k ? sb : sa, skip = min(drop, sz);
+    drop -= skip;
+    if (!f || skip >= sz) continue;
+    f.seek(skip);
+    bool cut = skip > 0;                // we start inside a line: drop it
+    for (uint32_t left = sz - skip; left;) {
+      size_t n = f.read((uint8_t *)ch, min<uint32_t>(sizeof(ch), left));
+      if (!n) break;
+      left -= n;
+      for (size_t i = 0; i < n; i++) {
+        if (cut) { cut = ch[i] != '\n'; continue; }
+        if (ch[i] != '\n' && (ch[i] < 32 || ch[i] > 126)) ch[i] = '?';
+        append(ch + i, 1, false);
+        any = true;
+      }
+    }
+    if (any && s_end && s_buf[(s_end - 1) & (s_size - 1)] != '\n') append("\n", 1, false);   // a cut last line
+  }
+  return any;
+}
+
+// true when the ring holds this line (a whole line, without the newline) in its last `win` bytes before `to`
+static bool ringHas(const char *l, uint32_t n, uint32_t to, uint32_t win) {
+  uint32_t m = s_size - 1, from = to > win ? to - win : 0;
+  for (uint32_t p = from; p + n + 1 <= to; p++) {
+    if (p && s_buf[(p - 1) & m] != '\n') continue;
+    uint32_t i = 0;
+    while (i < n && s_buf[(p + i) & m] == l[i]) i++;
+    if (i == n && s_buf[(p + n) & m] == '\n') return true;
+  }
+  return false;
+}
+
 void begin() {
-  s_size = 32768;
+  s_size = 131072;
   s_buf = (char *)ps_malloc(s_size);
   if (!s_buf) s_buf = (char *)malloc(s_size = 4096);   // no PSRAM: a small ring in internal RAM
   if (!s_buf) return;
@@ -213,18 +417,38 @@ void begin() {
   // RTC memory after a power loss holds random bytes: the magic and the crc find that
   bool kept = s_reason != ESP_RST_POWERON && r.magic == RTC_MAGIC && r.crc == hdrCrc();
   uint32_t boots = kept ? r.boots + 1 : 1;
+  // The saved lines come first. The RTC tail holds the newest lines: some may be saved already (a planned
+  // restart saves them) and some not (a crash). Take the lines after the last one that the files have.
+  s_fsOk = LittleFS.begin(true);
+  if (s_fsOk) retention();
+  bool old = s_fsOk && loadSaved();
+  s_saved = s_end;
   if (kept && r.end) {
     uint32_t n = min(r.end, TAIL), at = r.end - n;
     bool skip = r.end > TAIL;           // the oldest line is cut: drop it
+    char line[200];
+    uint32_t len = 0, cut = 0;   // cut = where the new lines start in the tail (a position in 0..n)
     for (uint32_t i = 0; i < n; i++) {
       char c = r.tail[(at + i) & (TAIL - 1)];
-      if (skip) { skip = c != '\n'; continue; }
+      if (skip) { skip = c != '\n'; cut = i + 1; continue; }
+      if (c == '\n') {
+        if (len < sizeof(line) && old && ringHas(line, len, s_saved, 16384)) cut = i + 1;
+        len = 0;
+      } else {
+        if (c < 32 || c > 126) c = '?';
+        if (len < sizeof(line)) line[len] = c;
+        len++;
+      }
+    }
+    for (uint32_t i = cut; i < n; i++) {
+      char c = r.tail[(at + i) & (TAIL - 1)];
       if (c != '\n' && (c < 32 || c > 126)) c = '?';
       append(&c, 1, false);
     }
-    // One mark that reads right in both orders: oldest first (download) and newest first (page)
-    mark("---- restart: older lines are from the previous run ----");
+    old = old || cut < n;
   }
+  // One mark that reads right in both orders: oldest first (download) and newest first (page)
+  if (old) mark("---- restart: older lines are from the previous run ----");
   r.magic = RTC_MAGIC;
   r.end = 0;
   r.boots = boots;
@@ -247,12 +471,29 @@ void begin() {
 }
 
 void loop() {
-  static uint32_t last;
+  static uint32_t last, lastT;
   static bool first = true;
+  const uint32_t now = millis();
+  // Save the new lines: at once (10 s apart at most) after a warning or an error, else every 5 minutes
+  if (now - s_lastFlush >= (s_urgent ? 10000UL : 300000UL)) flush();
+  // NTP: start with the first working uplink, then watch for the first valid time
+  if (!(s_ntp && s_timeOk) && now - lastT >= 1000) {
+    lastT = now;
+    if (!s_ntp && Net::internetOk()) {
+      configTime(0, 0, "pool.ntp.org", "time.google.com");
+      s_ntp = true;
+    }
+    if (!s_timeOk && time(nullptr) >= MIN_TIME) {
+      s_timeOk = true;
+      LOGI("sys", "clock set by NTP (UTC)");
+      retention();
+    }
+  }
   // First line 60 s after boot, then every 6 hours
-  if (millis() - last < (first ? 60000UL : 21600000UL)) return;
+  if (now - last < (first ? 60000UL : 21600000UL)) return;
   first = false;
   last = millis();
+  retention();
   TaskHandle_t dnsTask = xTaskGetHandle("dns");
   TaskHandle_t chk = xTaskGetHandle("netcheck"), fet = xTaskGetHandle("fetch");   // fetch runs only during a job
   LOGI("sys", "heap %u B (min %u B, largest %u B), PSRAM %u B, stack left: loop %u B, dns %u B, netcheck %u B, fetch %u B",

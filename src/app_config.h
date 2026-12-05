@@ -45,6 +45,7 @@ struct Settings {
   String   webUser, webPass;  // panel login and password (never empty)
   uint8_t  txPower = TXP_AUTO; // TxPower
   bool     led = true;        // status LED on (off: dark 30 s after boot)
+  uint8_t  logLevel = 3;      // Log::Level: 1 errors, 2 warnings and errors, 3 info and higher
 };
 
 extern Settings settings;
@@ -57,6 +58,7 @@ bool presetListOn();   // the preset list "p5" is on (NVS "bl")
 void setPresetListOn(bool on);
 size_t loadDevices(uint8_t *buf, size_t max);       // NVS "devs" blob; returns its length, 0 = none
 void saveDevices(const uint8_t *buf, size_t len);
+void saveLogLevel();   // write only settings.logLevel
 void saveTxPower();    // write only settings.txPower (applies without a restart)
 
 // ---- Validation (shared by NVS loading and the web form) ----

@@ -430,16 +430,20 @@ def find_tool(name):
 
 
 # ---------------------------------------------------------------- event log
-# A log line: "  12.345 W net  text" (uptime in seconds, level E/W/I/D, tag, text)
-LOG_LINE = re.compile(r"^\s*(\d+\.\d{3}) ([EWID?]) (\S+) +(.*)$")
+# A log line: "  12.345 W net  text" (uptime in seconds, level E/W/I/D, tag, text).
+# After NTP the time is a UTC date: "2026-12-05T14:03:22 W net  text"
+LOG_LINE = re.compile(r"^\s*(\d+\.\d{3}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) ([EWID?]) (\S+) +(.*)$")
 # Code addresses of the ESP32-S3 (IRAM 0x403..., flash 0x42...)
 CODE_ADDR = re.compile(r"\b0x4[0-9a-fA-F]{7}\b")
 
 
 def parse_line(s):
-    """Returns (uptime, level, tag, text) of a log line, or None for another line."""
+    """Returns (uptime or date text, level, tag, text) of a log line, or None for another line."""
     m = LOG_LINE.match(s)
-    return (float(m.group(1)), m.group(2), m.group(3), m.group(4)) if m else None
+    if not m:
+        return None
+    t = m.group(1)
+    return (t if "-" in t else float(t), m.group(2), m.group(3), m.group(4))
 
 
 def crash_addrs(text):
@@ -509,7 +513,14 @@ def cmd_log(follow, dec, tail):
             if restarted(boot, hd.get("X-Boot"), pos, end, text):
                 out("---- board restarted ----")
                 boot = hd.get("X-Boot")
-                pos = 0                       # read the new run from the start
+                code, hd, body = request("/api/log")   # the saved lines come first: print only the new run
+                if code == 200:
+                    lines = body.decode("utf-8", "replace").splitlines(keepends=True)
+                    mark = max([i for i, x in enumerate(lines) if "---- restart" in x] or [0])
+                    print("".join(lines[mark:]), end="", flush=True)
+                    pos = int(hd.get("X-End") or 0)
+                else:
+                    pos = 0
                 continue
             print(text, end="", flush=True)
             pos = end
