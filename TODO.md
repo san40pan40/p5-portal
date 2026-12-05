@@ -49,6 +49,18 @@ Use p5-architect for the analysis and p5-coder for the fixes. Measure before and
 - [x] UI consistency: all pages against `docs/ui-rules.md` (`fa3ca70`). Still to do: look at each page on a phone (360 px).
 - [x] Tests: native tests for `parse_min.h` and the rule swap. `dev.py check` tests pause, SafeSearch and the allowlist, and shows lock waits. `dns_probe.py blackhole` uses random names.
 
+### Batch 10c. Better device management (user request, 2026-12-05)
+- [ ] Remember a device without internet: the Connected table gets "Allow" (mode 0) and "Remember" (mode 1) for a new device.
+- [ ] Device names: read the DHCP host name (option 12) from DHCP requests in the RX hook. Show it when the user gave no name.
+- [ ] Mark a private (random) MAC address with a tag (the locally administered bit).
+- [ ] Remembered table: host name, last seen, online or offline.
+
+### Batch 10b. Event log in flash (user decision, 2026-12-05)
+- [ ] Keep the event log in LittleFS: 2 files of 32 KB (64 KB maximum). When the first file is full, remove the older file.
+- [ ] Write a batch every 5 min. Write Warning and Error lines at once. Write before each planned restart.
+- [ ] NTP time when the uplink is up: lines get the date and time. Remove lines older than 7 days.
+- [ ] Setting "Log level": Errors / Warnings / Info (default Info). No Debug level: the code has no Debug lines.
+
 ### Batch 11. UI fixes from two external UI audits (user decision, 2026-12-04)
 Only these items. Do not do the rest of the audits (full redesign, AJAX actions, dirty-state model, Rx/Tx rate).
 - [ ] Devices, allowed domains: the add button says "Add to blocklist" (`page_devices.cpp:81` uses `DNS_ADD_BTN`). Use an "Add to allowlist" text.
