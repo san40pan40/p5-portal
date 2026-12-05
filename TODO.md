@@ -81,4 +81,5 @@ The known gaps moved to Batch 10. Open one of these items again only if a real n
 - "Allowed domains only" IP filter: shared CDN IPs make it unreliable.
 - Digest auth, panel access from the AP only, HTTPS panel: Basic auth on the own network is sufficient.
 - IDF warning log level (needs a custom core), run-time log level, remote syslog: `dev.py log` is sufficient.
+- NAT management (user decision, 2026-12-05): no port forwarding and no client isolation for now. Client isolation is cheap (one check in the RX hook) if a need comes up.
 - Port forwarding, DHCP reservations, settings export and import, mDNS name, notifications, `/metrics`, other chips.
