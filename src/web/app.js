@@ -13,9 +13,9 @@ document.querySelectorAll('.sw input').forEach(function(i){i.onchange=function()
 // Restart page (#rs): poll until the board answers, then open "/"
 if(document.getElementById('rs'))setTimeout(function(){setInterval(function(){fetch('/',{cache:'no-store'}).then(function(){location='/'},function(){})},2000)},3000);
 // Live values: elements with data-k get their text from /api/status every 5 s (only while the tab is visible).
-// A value [text, cls] also sets the colour class.
-var K=document.querySelectorAll('[data-k]');
-if(document.querySelector('main [data-k]'))setInterval(function(){if(!document.hidden)fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){K.forEach(function(e){var v=j[e.dataset.k];if(v==null)return;if(v.pop){e.classList.remove('ok','warn','bad','mut');e.classList.add(v[1]);v=v[0]}e.textContent=v})},function(){})},5000);
+// A value [text, cls] also sets the colour class. After 2 failed requests in a row the header shows "offline" (data-off).
+var K=document.querySelectorAll('[data-k]'),E=0,O=document.querySelector('[data-off]');
+if(document.querySelector('main [data-k]'))setInterval(function(){if(!document.hidden)fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(E>1)O.classList.remove('bad');E=0;K.forEach(function(e){var v=j[e.dataset.k];if(v==null)return;if(v.pop){e.classList.remove('ok','warn','bad','mut');e.classList.add(v[1]);v=v[0]}e.textContent=v})},function(){if(++E==2&&O){O.textContent=O.dataset.off;O.classList.add('bad');document.querySelector('[data-k=hd]').className='dot bad'}})},5000);
 // DNS query log and event log (#lg): filter + pages of 20 in the browser, so the search covers the whole log.
 // lgf(0) = first page (new filter), lgf(-1)/lgf(1) = newer/older; texts come from #lgn data-*.
 // Filters that a page has: #lb only blocked (DNS), #ll highest level and #lt module (event log).
@@ -50,7 +50,7 @@ if(b.length)cs.forEach(function(k,q){var e=q<ts.length?ts[q]:100;st+='<stop offs
 if(bar){var w=359/n,k=(w*.7).toFixed(1);a.forEach(function(x,q){var z=A[1]?A[1][q]:0,o=(q*w+w*.15).toFixed(1);function R(f,t,cl){if(t>f)P+='<path class='+cl+' d="M'+o+' '+Y(t)+'h'+k+'V'+Y(f)+'h-'+k+'Z"/>'}R(0,x-z,'br');R(x-z,x,'bb');p.push((A[1]?L[0]+' '+(x-z)+', '+L[1]+' '+z:x+u)+' · '+ago((n-1-q)*iv))})}
 else{var ln='',sx,ex;function E(){if(ln)P+='<path class=a'+(U?' style="fill'+U:'')+' d="M'+sx+' 94'+ln+'L'+ex+' 94Z"/><path class=l'+(U?' style="stroke'+U:'')+' d="M'+ln.slice(1)+'"/>';ln=''}
 a.forEach(function(x,q){p.push((x==null?'—':x+u)+' · '+ago((n-1-q)*iv));if(x==null)return E();ex=(q*359/(n-1)).toFixed(1);if(!ln)sx=ex;ln+='L'+ex+' '+Y(x)});E()}
-c.innerHTML='<div class=chh><span>'+s.t+'</span>'+(s.l?'<span class=lg><i class=br></i>'+L[0]+'<i class=bb></i>'+L[1]+'</span>':b.length&&cur!=null?'<span class="tag '+CL[l]+'">'+W[l]+'</span>':'')+'</div><div class=chv><b>'+(cur==null?'—':cur+u)+'</b>'+(vs.length>1?'<span>'+(ch>0?'▲'+ch:ch<0?'▼'+-ch:'±0')+u+'</span>':'')+'</div>'+
+c.innerHTML='<div class=chh><span>'+s.t+'</span>'+(s.l?'<span class=lg><i class=br></i>'+L[0]+'<i class=bb></i>'+L[1]+'</span>':b.length&&cur!=null?'<span class="tag '+CL[l]+'">'+W[l]+'</span>':'')+'</div><div class=chv><b>'+(cur==null?'—':cur+u)+'</b>'+(vs.length>1?'<span>'+(ch>0?'+'+ch:ch<0?'−'+-ch:'±0')+u+'</span>':'')+'</div>'+
 (n<2?'<p class=hint>'+d.c+'</p>':'<div class=cv role=img aria-label="'+s.t+': '+X[0]+' '+(cur==null?'—':cur+u)+(b.length&&cur!=null?' ('+W[l]+')':'')+(vs.length?', '+X[1]+' '+mn+u+', '+X[2]+' '+mx+u:'')+', '+X[3]+' '+ago(sp).slice(1)+'"><svg viewBox="0 0 359 100" preserveAspectRatio=none>'+(b.length?'<defs><linearGradient id="g'+s.s+'" gradientUnits=userSpaceOnUse x2=0 y2=100>'+st+'</linearGradient></defs>':'')+P+'</svg>'+G+'<b class=tt hidden></b></div><div class="chh chf"><span>'+ago(sp)+'</span><span>'+ago(sp/2)+'</span><span>'+d.n+'</span></div>');
 var v=c.querySelector('.cv');if(v){v._p=p;v._b=bar}}
 // Online firmware update (#fw, Settings): while a job runs ([data-r]) poll /api/update, reload when it ends.

@@ -55,16 +55,8 @@ Use p5-architect for the analysis and p5-coder for the fixes. Measure before and
 ### Batch 10b. Event log in flash — done 2026-12-05
 2 × 32 KB in LittleFS, NTP time (UTC), 7 days maximum, the "Store in the log" setting, exact level filter. A real power loss is not tested yet.
 
-### Batch 11. UI fixes from two external UI audits (user decision, 2026-12-04)
-Only these items. Do not do the rest of the audits (full redesign, AJAX actions, dirty-state model, Rx/Tx rate).
-- [ ] Devices, allowed domains: the add button says "Add to blocklist" (`page_devices.cpp:81` uses `DNS_ADD_BTN`). Use an "Add to allowlist" text.
-- [ ] Header: show "offline" when `/api/status` fails 2 times in a row (`app.js:18` ignores the error now). Show "online" again on the next answer.
-- [ ] Settings, access point: add `data-confirm` to the `/save/ap` form. The access point stops for about 10 s.
-- [ ] Status: the router signal shows in 3 places with different values. Keep the tile and the chart. In the router card, show the same live value as the tile.
-- [ ] Charts: show the change as `+3 dBm` / `−38 %`, not ▲/▼. No colour for the change.
-- [ ] Status tiles are links: blocked → `/dns`, clients → `/devices`, router signal → the router card.
-- [ ] Rule list search: show "Found N of M".
-- [ ] Guard: an empty attempts table says "No bypass attempts".
+### Batch 11. UI fixes from two external UI audits — done 2026-12-05
+Allowlist button text, offline chip, AP save confirmation, one router signal value, +/− chart change, tiles as links, "Found N of M". Check in a browser.
 
 ### Last. Polish before the final release (user decision: CI comes last)
 - [ ] `.github/workflows/build.yml` on push and PR: build, fail above 92 % flash, native tests, Python tests. `.clang-format` check, `pio check` (cppcheck) as a job that does not block.

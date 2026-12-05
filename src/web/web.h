@@ -78,7 +78,7 @@ String postBtn(const char *action, const char *label, const char *cls = "", cons
 String tag(const char *text, const char *cls = "");
 // vk / lk: data-k keys of the value / label, updated live by app.js from /api/status
 String tile(const String &value, const String &label, const char *cls = "", const char *vk = nullptr,
-            const char *lk = nullptr);
+            const char *lk = nullptr, const char *href = nullptr);   // href: the tile is a link
 String row(const String &k, const String &v);
 String liveSpan(const char *key, const String &v);     // <span data-k=key>v</span>
 String toggleRow(const char *title, bool on, const char *action, const char *hint = nullptr);   // on/off switch form

@@ -75,9 +75,9 @@ static void handleRoot() {
   // ---- Tiles: the essentials at a glance ----
   p += "<div class=tiles>";
   p += tile(inetVal(inet, n.ms), inetLabel(inet), inetCls(inet), "in", "inl");
-  p += tile(rssiVal(sta, rssi), rssiLabel(sta, rssi), rssiCls(sta, rssi), "rs", "rsl");
-  p += tile(clients(), T(ST_AP_CLIENTS), "", "cl");
-  p += tile(String(dns.statBlocked), blockedLabel(), "", "bl", "bll");
+  p += tile(rssiVal(sta, rssi), rssiLabel(sta, rssi), rssiCls(sta, rssi), "rs", "rsl", "#router");
+  p += tile(clients(), T(ST_AP_CLIENTS), "", "cl", nullptr, "/devices");
+  p += tile(String(dns.statBlocked), blockedLabel(), "", "bl", "bll", "/dns");
   p += tile(fmtDur(Net::uptimeSec()), T(ST_UPTIME), "", "up");
   p += "</div>";
   // ---- History charts (last hour) ----
@@ -90,7 +90,7 @@ static void handleRoot() {
   flushPage(p);
 
   // ---- Uplink (router) ----
-  cat(p, card(T(ST_ROUTER_CARD)), "<table>");
+  cat(p, card(T(ST_ROUTER_CARD), " id=router"), "<table>");
   if (!cfg.netCount) {
     p += row(T(ST_STATUS), tag(T(ST_NOT_CONFIGURED)));
     cat(p, "</table><p class=hint>", T(ST_ROUTER_HINT), "</p>");
@@ -104,7 +104,7 @@ static void handleRoot() {
       p += row(T(ST_STATUS), join("<span class='tag ", uc, "' data-k=us>", esc(ut), "</span> <span class=mut>", T(ST_RETRY_HINT), "</span>"));
     } else {
       p += row(T(ST_STATUS), join(tag(T(ST_CONNECTED), "ok"), " <span class=mut>", fmtDur(Net::uptimeSec() - Net::staSince()), "</span>"));
-      p += row(T(ST_SIGNAL), join("<span class=", rssiClass(rssi), ">", rssi, " dBm</span> (", rssiText(rssi), ")"));
+      p += row(T(ST_SIGNAL), join("<span class='", rssiCls(sta, rssi), "' data-k=rs>", rssiVal(sta, rssi), "</span>"));
       p += row(T(ST_INTERNET_ROW), inet ? join(tag(T(ST_YES), "ok"), " ", n.ms, T(ST_MS_TO), Net::PROBE.toString())
                                         : tag(T(ST_NO), "bad"));
       if (n.at) p += row(T(ST_CHECKED), join(fmtDur((millis() - n.at) / 1000), T(ST_AGO)));

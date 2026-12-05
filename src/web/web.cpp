@@ -239,7 +239,9 @@ void beginPage(const char *title, const char *active, int code, const char *extr
   const char *cls, *txt = hdrState(cls);
   h += "<span class=brand><span class='dot ";
   h += cls;
-  h += "' data-k=hd></span>P5 Portal</span><span class=chip data-k=ht>";
+  h += "' data-k=hd></span>P5 Portal</span><span class=chip data-k=ht data-off='";
+  h += T(DV_OFFLINE);
+  h += "'>";
   h += txt;
   h += "</span><span class=chip>";
   h += T(HDR_CLIENTS);
@@ -386,9 +388,10 @@ String tag(const char *text, const char *cls) { return String("<span class='tag 
 
 static String dataK(const char *key) { return key ? String(" data-k=") + key : String(); }
 
-String tile(const String &value, const String &label, const char *cls, const char *vk, const char *lk) {
-  return String("<div class=tile><b class='") + cls + "'" + dataK(vk) + ">" + value + "</b><span" + dataK(lk) + ">" +
-         label + "</span></div>";
+String tile(const String &value, const String &label, const char *cls, const char *vk, const char *lk, const char *href) {
+  const char *t = href ? "a" : "div";
+  return String("<") + t + " class=tile" + (href ? String(" href='") + href + "'" : String()) + "><b class='" + cls + "'" +
+         dataK(vk) + ">" + value + "</b><span" + dataK(lk) + ">" + label + "</span></" + t + ">";
 }
 
 String histStart(const char *set, const char *title) {
@@ -464,6 +467,11 @@ void ruleTable(String &p, const RuleList &l, const char *page, const char *delAc
   auto rules = l.page(q, pg, PER, matched);      // pg moves to the last page if the list shrank
   size_t pages = matched ? (matched + PER - 1) / PER : 1;
 
+  if (q.length()) {                              // a search is active: show the number of matches
+    char fb[40];
+    snprintf(fb, sizeof(fb), T(LIST_FOUND_FMT), (unsigned)matched, (unsigned)l.size());
+    cat(p, "<p class=hint>", fb, "</p>");
+  }
   p += "<div class=tw><table>";
   for (const std::string *r : rules) {
     const String e = esc(r->c_str());

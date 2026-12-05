@@ -271,7 +271,7 @@ static void handleConfig() {
   flushPage(b);
 
   String f;                                      // one input, wrapped by field()
-  cat(b, card(T(CF_AP_CARD)), "<form method=POST action='/save/ap'>");
+  cat(b, card(T(CF_AP_CARD)), "<form method=POST action='/save/ap' data-confirm='", esc(T(CF_AP_CONFIRM)), "'>");
   cat(f, "<input name=ap_ssid minlength=1 maxlength=32 required value='", esc(s.apSsid), "'>");
   cat(b, field(I18n::CF_AP_SSID, f), passChange(T(CF_PASS_SAVED), I18n::CF_AP_PASS, "ap_pass", WIFI_LEN),
       "<p class=hint>", T(CF_SAVE_HINT), "</p><div class=actions><button>", T(CF_SAVE_BTN), "</button></div></form>");

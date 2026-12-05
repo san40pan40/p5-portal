@@ -26,9 +26,11 @@ The release workflow copies the section of a version into the notes of its GitHu
 - Settings, System card: a switch for the status LED. When it is off, the LED works for 30 s after the start and then goes dark.
 
 ### Changed
+- UI: the header shows "offline" when the board does not answer. The Status tiles are links. The router card shows the live signal. Charts show the change as +3 or −38. A blocklist search shows "Found N of M".
 - Static IP on the network in use: the form shows the address, mask and gateway from DHCP. Tick "Static IP" and save to keep them.
 
 ### Fixed
+- The allowed domains form says "Add to allowlist". Saving the access point asks for confirmation first.
 - A manual scan while the board joins a network no longer shows a failed join ("left (8)") on the Status page.
 - Tx power Auto: with no client connected, the board uses full power, so a new device at the edge of the range can join.
 - A replace import or a list reload no longer shows the DNS filter an empty or partial list. The board builds the new list apart and swaps it in at once. If memory is short for both lists, the new rules replace the old list while the file loads.

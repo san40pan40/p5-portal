@@ -112,7 +112,7 @@ static void handleDevices() {
       T(DV_ALLOWLIST_HINT), "</p>");
   cat(p, "<form method=POST action='/devices/aadd'><label class=f><span>", T(DNS_DOMAINS),
       "</span><textarea name=domains rows=2 placeholder='example.com&#10;*.example.com'></textarea></label>"
-      "<div class=actions><button>", T(DNS_ADD_BTN), "</button></div></form>");
+      "<div class=actions><button>", T(DV_ADD_BTN), "</button></div></form>");
   ruleTable(p, dns.allowList(), "/devices", "/devices/adel");
   cat(p, ruleIo("/devices"), "</section>");
   endPage(p);
