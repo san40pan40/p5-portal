@@ -10,6 +10,7 @@ Public repo: github.com/san40pan40/p5-portal (MIT). Plan / roadmap: `TODO.md` �
 - Commit identity is repo-local (already set). **Claude pushes** after each commit (`GIT_TERMINAL_PROMPT=0 git push`). Tags / GitHub releases / running workflows publish things — ask first.
 - Local scripts: **Python, stdlib only**, PEP 723 header, must work on Windows and macOS. Run them with `python3 scripts/<x>.py` (this Mac has no uv). No new PowerShell/bash scripts.
 - GitHub CLI: `gh`, logged in as the repo owner.
+- pre-commit hooks (`.pre-commit-config.yaml`): standard file checks and gitleaks. Run `pre-commit install` once per clone. If a hook fixes a file, add the file again and commit again.
 - Keep changes small and in the existing style. No new libraries without asking.
 - Docs and code comments: **ASD-STE100 Simplified Technical English**.
   Sentence length: ≤ 20 words for instructions, ≤ 25 for descriptions.
