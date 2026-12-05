@@ -204,6 +204,8 @@ void clear() {
   portENTER_CRITICAL(&s_mux);
   s_clear = s_end;
   s_saved = s_end;
+  r.end = 0;                            // the RTC tail too, else Clear comes back after a restart
+  r.crc = hdrCrc();
   portEXIT_CRITICAL(&s_mux);
   if (s_fsOk) {                         // the saved lines go too, else they come back after a restart
     LittleFS.remove(P0);
@@ -268,7 +270,7 @@ static void retention() {
 
 static void rotate() {
   LittleFS.remove(P1);
-  LittleFS.rename(P0, P1);
+  if (!LittleFS.rename(P0, P1)) LittleFS.remove(P0);   // never let log0 grow past FILE_MAX
   s_sz0 = 0;
   fsChanged();
   retention();
@@ -299,7 +301,7 @@ void flush() {
     uint32_t lo = s_end > s_size ? s_end - s_size : 0;
     if (s_saved < lo) {
       s_saved = lo;
-      skipping = s_buf[(lo - 1) & (s_size - 1)] != '\n';
+      skipping = true;                  // the byte before lo is overwritten: always drop the first (cut) line
     }
     got = min<uint32_t>(sizeof(ch), s_end - s_saved);
     for (uint32_t i = 0; i < got; i++) ch[i] = s_buf[(s_saved + i) & (s_size - 1)];
@@ -325,6 +327,7 @@ void flush() {
     }
     if (!f) f = LittleFS.open(P0, "a");
     if (!f || f.write((const uint8_t *)ch + off, last - off) != last - off) {
+      s_saved += last;                  // count these lines as lost: a retry would write them twice
       if (!s_warnedFull) {
         s_warnedFull = true;
         LOGW("sys", "log write to flash failed: new lines are not saved");
@@ -333,6 +336,7 @@ void flush() {
     }
     s_sz0 += last - off;
     s_saved += last;
+    s_warnedFull = false;               // a write works again: tell the next failure too
   }
   if (f) f.close();
   fsChanged();
