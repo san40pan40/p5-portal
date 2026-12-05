@@ -178,13 +178,13 @@ static void handleApiStatus() {
   char j[800];
   snprintf(j, sizeof(j),
            "{\"hd\":[\"\",\"%s\"],\"ht\":\"%s\",\"cl\":\"%s\",\"in\":[\"%s\",\"%s\"],\"inl\":\"%s\",\"rs\":[\"%s\",\"%s\"],"
-           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"fallback\":%u,\"pdown\":%u,\"lk\":%u,\"dstk\":%u,\"ram\":\"%s\",\"tc\":\"%s\",\"us\":[\"%s\",\"%s\"]}",
+           "\"rsl\":\"%s\",\"up\":\"%s\",\"dt\":%u,\"bl\":%u,\"bll\":\"%s\",\"df\":%u,\"dx\":%u,\"limited\":%u,\"spoof\":%u,\"fallback\":%u,\"pdown\":%u,\"lk\":%u,\"ram\":\"%s\",\"tc\":\"%s\",\"us\":[\"%s\",\"%s\"]}",
            hc, ht, clients().c_str(), inetVal(inet, n.ms).c_str(), inetCls(inet),
            inetLabel(inet), rssiVal(sta, rssi).c_str(), rssiCls(sta, rssi), rssiLabel(sta, rssi).c_str(),
            fmtDur(Net::uptimeSec()).c_str(), (unsigned)dns.statTotal, (unsigned)dns.statBlocked, blockedLabel().c_str(),
            (unsigned)dns.statForwarded, (unsigned)dns.statFailed, (unsigned)dns.statLimited,
            (unsigned)dns.statSpoof, (unsigned)dns.statFallback, (unsigned)dns.primaryDown(),
-           (unsigned)dns.statLockMiss, (unsigned)dns.stackFree(), freeRam().c_str(), chipTemp().c_str(), us.c_str(), uc);
+           (unsigned)dns.statLockMiss, freeRam().c_str(), chipTemp().c_str(), us.c_str(), uc);
   noStore();
   server.send(200, "application/json", j);
 }

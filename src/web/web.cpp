@@ -107,7 +107,7 @@ static uint32_t loginFailed() {
   if (f->n && f->h == h) return 0;                 // the same wrong value again
   f->h = h;
   f->t = millis();
-  if (++f->n == LOCK_N) LOGW("web", "login locked for 30 s: %s", server.client().remoteIP().toString().c_str());
+  if (++f->n == LOCK_N) LOGW_NOISY("web", "login locked for 30 s: %s", server.client().remoteIP().toString().c_str());
   return 0;
 }
 
@@ -121,13 +121,13 @@ static unsigned s_refMore;
 static void refused(const char *what) {
   if (s_refT && millis() - s_refT < 10000) { s_refMore++; return; }
   s_refT = millis() | 1;
-  LOGW("web", "%s %s from %s", what, server.uri().c_str(), server.client().remoteIP().toString().c_str());
+  LOGW_NOISY("web", "%s %s from %s", what, server.uri().c_str(), server.client().remoteIP().toString().c_str());
 }
 
 // false: the refusal is already sent. true: the security headers are set for the reply.
 static bool allowed() {
   if (s_refMore && millis() - s_refT >= 10000) {
-    LOGW("web", "%u more refused requests", s_refMore);
+    LOGW_NOISY("web", "%u more refused requests", s_refMore);
     s_refMore = 0;
   }
   uint32_t left;
@@ -190,7 +190,7 @@ void routeUpload(const char *uri, Upload &h) {
       if (slow || total > h.maxBytes()) {
         on = false;
         h.end(true);                             // the file is not used
-        LOGW("web", "upload stopped: %s", slow ? "too slow" : "too large");
+        LOGW_NOISY("web", "upload stopped: %s", slow ? "too slow" : "too large");
         server.send(slow ? 408 : 413, "text/plain", slow ? T(WEB_UP_SLOW) : T(WEB_UP_BIG));
         server.client().stop();                  // the rest of the file is not read
         return;
@@ -322,10 +322,7 @@ void sendRestartPage(const char *heading, const String &apSsid) {
   b += String("<p id=rs>") + T(RESTART_TEXT) + "</p></section>";
   sendPage(T(RESTART_TITLE), "", b, 200, "<meta http-equiv=refresh content='12;url=/'>");
   delay(800);
-  confirmNow();                                  // marks the RUNNING image only, never a new OTA image
-  Net::beforeRestart();                          // the uplink drop is planned
-  Log::flush();                                  // keep the last lines of this run
-  ESP.restart();
+  restartNow();
 }
 
 void redirect(const String &url) {
@@ -625,8 +622,8 @@ void listCard(String &p, const ListUi &ui, const String &extraIo) {
   cat(p, ruleIo(ui.base, extraIo), "</section>");
 }
 
-void finishToggle(const char *page, bool on, const char *onMsg, const char *offMsg) {
-  Config::save();
+void finishToggle(const char *page, Config::Flag flag, bool on, const char *onMsg, const char *offMsg) {
+  Config::saveFlag(flag, on);
   redirectMsg(page, on ? onMsg : offMsg);
 }
 

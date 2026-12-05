@@ -278,7 +278,7 @@ static void handleConfig() {
   {
     static const char *const LV_TEXT[] = {T(CF_LOGLV_E), T(CF_LOGLV_W), T(CF_LOGLV_I)};
     cat(b, "<form method=POST action='/save/loglv'>",
-        field(T(CF_LOGLV), join("<select name=lv>", options(LV_TEXT, 3, 1, s.logLevel), "</select>")), "<p class=hint>",
+        field(T(CF_LOGLV), join("<select name=lv>", options(LV_TEXT, 3, 1, Log::level), "</select>")), "<p class=hint>",
         T(CF_LOGLV_HINT), "</p>", saveActions(T(SAVE), "g"), "</form>");
   }
   // Actions: Check for updates (primary unless Install is offered), Restart apart on the right.
@@ -399,7 +399,6 @@ static void handleSaveTxp() {
 static void handleSaveLogLevel() {
   const long v = server.arg("lv").toInt();
   if (v < Log::ERR || v > Log::INFO) return redirect("/config");
-  settings.logLevel = v;
   Log::level = v;
   Config::saveLogLevel();
   redirectMsg("/config", T(CF_SAVED));
@@ -421,13 +420,13 @@ static void handleSaveWeb() {
 // Status LED switch: applies at once (Board::loop reads the setting)
 static void handleLed() {
   settings.led = !settings.led;
-  finishToggle("/config", settings.led, T(CF_LED_ON), T(CF_LED_OFF));
+  finishToggle("/config", Config::F_LED, settings.led, T(CF_LED_ON), T(CF_LED_OFF));
 }
 
 // Login switch. After "on" the browser asks for the login on the next page.
 static void handleWebAuth() {
   settings.webAuth = !settings.webAuth;
-  finishToggle("/config", settings.webAuth, T(CF_AUTH_ON), T(CF_AUTH_OFF));
+  finishToggle("/config", Config::F_WEB_AUTH, settings.webAuth, T(CF_AUTH_ON), T(CF_AUTH_OFF));
 }
 
 // ---------------------------------------------------------------- OTA
@@ -458,15 +457,13 @@ struct OtaUpload : Upload {
     return false;
   }
   void data(const uint8_t *buf, size_t len) override {
-    NetFetch::markFeed(buf, len);
-    if (!err.length() && Update.write((uint8_t *)buf, len) != len) err = Update.errorString();
+    if (!err.length() && !NetFetch::fwSink(buf, len)) err = Update.errorString();
   }
   void end(bool aborted) override {
     if (err.length()) Update.abort();             // a write failed
     else if (aborted) { Update.abort(); err = T(OTA_ABORTED); }   // no done() follows an abort
     // end(true): verify the image and mark the new partition as the boot partition
-    else if (!Update.end(true)) err = Update.errorString();
-    else if (!NetFetch::imageIsOurs()) err = T(FW_E_NOT_P5);   // the boot partition stays the running one
+    else if (const NetFetch::Err r = NetFetch::fwEnd()) err = r == NetFetch::E_FLASH ? Update.errorString() : String(T(FW_E_NOT_P5));
     else LOGI("ota", "written %u bytes", (unsigned)server.upload().totalSize);
     if (aborted) ledOff();
   }

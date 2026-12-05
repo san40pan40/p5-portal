@@ -9,6 +9,7 @@
 #include <Arduino.h>
 #include <functional>
 #include "app.h"
+#include "app_config.h"
 #include "rule_list.h"
 #include "i18n.h"
 #include "net_fetch.h"
@@ -120,7 +121,7 @@ struct ListUi {
 void registerRuleList(const ListUi &ui);
 // Table (search, pages, delete buttons) + export / import block + "</section>". extraIo: more content in the block.
 void listCard(String &p, const ListUi &ui, const String &extraIo = String());
-void finishToggle(const char *page, bool on, const char *onMsg, const char *offMsg);  // save + redirect
+void finishToggle(const char *page, Config::Flag flag, bool on, const char *onMsg, const char *offMsg);  // save + redirect
 
 // ---- Formatting ----
 String      fmtDur(uint32_t seconds);            // 93784 -> "1d 2h 3m"

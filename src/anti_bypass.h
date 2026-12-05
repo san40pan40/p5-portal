@@ -23,7 +23,7 @@ struct Attempt {          // one bypass attempt
   uint32_t ms;            // millis()
 };
 
-void begin(IPAddress apIp);           // remember our address and install the hook
+void begin();                         // install the hook
 void loop();                          // re-registers the hook periodically (see the .cpp)
 
 // Enabled flag — the single source of truth for both the packet part and DnsFilter

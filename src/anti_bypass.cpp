@@ -18,7 +18,7 @@ static const uint8_t DOH_IPS[][4] = {
 };
 static const int DOH_COUNT = std::size(DOH_IPS);
 
-static uint32_t      s_apIp = 0;
+static constexpr uint32_t s_apIp = Config::AP_IP_U32;   // a plain constant: the RX hook calls no function
 static uint32_t      s_dohIps[DOH_COUNT];
 static esp_netif_t  *s_netif = nullptr;
 static volatile bool s_enabled = true;
@@ -60,7 +60,7 @@ static bool deviceDrop(const uint8_t *b, uint16_t len) {
   if (!lease) mode = Devices::NO_INTERNET;
   // Mode 1: only the board itself and broadcasts.
   if (mode == Devices::NO_INTERNET) {
-    if (dst != s_apIp && dst != 0xFFFFFFFFu && !((dst >> 24) == 0xFF && Config::sameNet24(dst, s_apIp)))
+    if (dst != s_apIp && dst != 0xFFFFFFFFu && !((dst >> 24) == 0xFF && Config::inApSubnet(dst)))
       return true;
     // Source IP: the board DNS finds the mode by the IP. An IP with mode 0 (no lease, or a lease of a
     // mode-0 device) would get full DNS (a DNS tunnel). Allow only 0.0.0.0, an IP that has a restricted
@@ -138,8 +138,7 @@ static volatile bool s_reattach = false;
 
 static void onApStart(arduino_event_id_t, arduino_event_info_t) { s_reattach = true; }
 
-void begin(IPAddress apIp) {
-  s_apIp = (uint32_t)apIp;
+void begin() {
   for (int i = 0; i < DOH_COUNT; i++)
     s_dohIps[i] = (uint32_t)IPAddress(DOH_IPS[i][0], DOH_IPS[i][1], DOH_IPS[i][2], DOH_IPS[i][3]);
   attach();

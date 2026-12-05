@@ -12,7 +12,7 @@ struct Entry {
   unsigned count;
 };
 
-// Like readEntry() in preset_lists.cpp: strings into fixed buffers, one number
+// Like readEntry() in preset_lists.cpp (the array loop is the real JsonMin::array): strings into fixed buffers, one number
 static bool readEntry(const char *&p, Entry &e) {
   return JsonMin::object(p, [&e](const char *k, const char *&p) {
     if (!strcmp(k, "id")) return *p == '"' ? JsonMin::str(p, e.id, sizeof(e.id)) : true;
@@ -28,20 +28,13 @@ static int readIndex(const char *js, Entry &last) {
   int n = 0;
   const bool ok = JsonMin::object(p, [&](const char *k, const char *&p) {
     if (strcmp(k, "lists")) return true;
-    if (*p++ != '[') return false;
-    for (;;) {
-      JsonMin::ws(p);
-      if (*p == ']') {
-        p++;
-        return true;
-      }
+    return JsonMin::array(p, [&](const char *&p) {
       Entry e{};
       if (!readEntry(p, e)) return false;
       last = e;
       n++;
-      JsonMin::ws(p);
-      if (*p == ',') p++;
-    }
+      return true;
+    });
   });
   return ok ? n : -1;
 }

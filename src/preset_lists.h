@@ -21,7 +21,7 @@ namespace PresetLists {
 
 constexpr size_t HDR_SIZE   = 16;
 constexpr size_t FS_RESERVE = 64 * 1024;   // kept free in LittleFS for the user's rule lists
-constexpr const char *ID    = "p5";        // list id: URL /dns/bl?id=p5, NVS value, log tag
+constexpr const char *ID    = "p5";        // list id: index.json entry, NVS value
 
 // OFF: the list is off. NEED_FILE: download the file. NEED_LOAD: the file is good, but there was no
 // PSRAM for it (try again later). READY: the data is in PSRAM and up to date.
@@ -47,11 +47,11 @@ uint32_t totalKb();
 bool pending();                   // a job runs or the list waits for its download (the page polls /api/update)
 uint32_t stateCode();             // changes when the state changes or a job starts or ends
 
-// 0 if the list blocks this name (lowercase, no trailing dot), otherwise -1. off = start of the
+// true if the list blocks this name (lowercase, no trailing dot). off = start of the
 // matching suffix in name (the "rule"). h48: ListHash::h48(name, n), already computed by the
 // caller for the answer-cache key; reused here for the full name instead of hashing it again.
 // The DNS path calls it under DnsLock::Read.
-int match(const char *name, size_t n, size_t &off, uint64_t h48);
+bool match(const char *name, size_t n, size_t &off, uint64_t h48);
 #ifdef P5_PROFILE
 void profileLog();                                    // lookup timing; call after DnsLock is free
 #endif

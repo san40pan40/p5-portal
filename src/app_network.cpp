@@ -202,6 +202,13 @@ static void beginNet(int8_t i, const Seen *ap) {
   if (net.st.on) s_addrsDirty = true;
 }
 
+// Leaves the uplink on purpose. plan: the event handler then does not count the drop as a failure.
+// disconnect=false: only plan (the restart does the drop).
+static void dropUplink(bool plan, bool disconnect = true) {
+  if (plan) s_planned = true;
+  if (disconnect) WiFi.disconnect(false, false, 0);
+}
+
 // Join nets[i]; `ap` pins the BSSID/channel from the scan (nullptr: let the driver choose).
 // If the link is still up (roam, edited uplink), drop it without waiting and join from loop().
 static void connectTo(int8_t i, const Seen *ap) {
@@ -212,11 +219,11 @@ static void connectTo(int8_t i, const Seen *ap) {
   s_attemptAt = millis();
   s_roamWait = 0;
   if (s_staConnected) {                // a roam: the disconnect that follows is planned
-    s_planned = true;
+    dropUplink(true, false);
     s_switchAt = millis();
   }
   if (WiFi.STA.connected()) {
-    WiFi.disconnect(false, false, 0);  // async: DISCONNECTED arrives later
+    dropUplink(false);                 // async: DISCONNECTED arrives later
     s_pending = i;
     s_pendingSeen = ap ? *ap : Seen();
     s_pendingAt = millis();
@@ -316,8 +323,7 @@ bool startScan() {
   // A connect attempt in progress blocks scanning: stop it (not a drop — we are not
   // connected). The finished scan picks a network again.
   if (!s_staConnected && settings.netCount && (WiFi.getMode() & WIFI_MODE_STA)) {
-    if (joining()) s_planned = true;                // the event handler ignores this one disconnect
-    WiFi.disconnect(false, false, 0);
+    dropUplink(joining());                          // the event handler ignores this one disconnect
   }
   if (WiFi.scanNetworks(true, false, false, SCAN_CH_MS) == WIFI_SCAN_RUNNING) {
     s_scanning = true;
@@ -329,7 +335,7 @@ bool startScan() {
 }
 
 // Call before a planned restart: the uplink drop that follows is not a failure
-void beforeRestart() { if (s_staConnected) s_planned = true; }
+void beforeRestart() { if (s_staConnected) dropUplink(true, false); }
 
 void reselect(bool force) {
   s_failReason = 0;                                 // the list changed: the old failure is outdated
@@ -339,8 +345,7 @@ void reselect(bool force) {
   if (s_active >= 0 && idx < 0) {                   // the uplink in use was deleted
     s_pending = -1;
     LOGI("net", "\"%s\" removed from the list — disconnecting", s_activeSsid);
-    if (s_staConnected) s_planned = true;
-    if (WiFi.getMode() & WIFI_MODE_STA) WiFi.disconnect(false, false, 0);
+    if (WiFi.getMode() & WIFI_MODE_STA) dropUplink(s_staConnected);
     s_activeSsid[0] = 0;
   }
   // The list may have moved: a pending join is always for the active network, so it gets its new index
@@ -396,9 +401,8 @@ static void txTick() {
       for (int i = 0; i < l.num; i++)
         if (l.sta[i].rssi < 0 && (cli == 0 || l.sta[i].rssi < cli)) cli = l.sta[i].rssi;
     uint8_t lv = s_txLevel;
-    if (!cli) lv = 0;
-    else if ((cli && cli < -67) || (up && up < -70)) lv = 0;
-    else if ((!cli || cli > -55) && (!up || up > -60) && lv < 2) lv++;
+    if (!cli || cli < -67 || (up && up < -70)) lv = 0;
+    else if (cli > -55 && (!up || up > -60) && lv < 2) lv++;
     if (lv != s_txLevel) {
       const int8_t was = txPowerQ();
       s_txLevel = lv;

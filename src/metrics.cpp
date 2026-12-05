@@ -9,7 +9,7 @@
 
 namespace Metrics {
 
-struct SysSample { uint8_t c0, c1, cl; int8_t rs; uint16_t heap; };
+struct SysSample { uint8_t cpu, cl; int8_t rs; uint16_t heap; };
 struct DnsSample { uint16_t q, b, x, ms; };
 static const uint16_t NO_MS = 0xFFFF;               // no upstream answers in the interval
 
@@ -90,8 +90,7 @@ void loop() {
     uint32_t el = (uint32_t)(t - t0);            // µs; the idle counters are 32-bit µs (wrap-safe deltas)
     auto load = [el](uint32_t d) -> uint8_t { return d >= el ? 0 : 100 - (uint64_t)d * 100 / el; };
     SysSample &s = sys.next();
-    s.c0 = load(i0 - idle[0]);
-    s.c1 = load(i1 - idle[1]);
+    s.cpu = max(load(i0 - idle[0]), load(i1 - idle[1]));   // the higher load of the two cores
     s.cl = WiFi.softAPgetStationNum();
     s.rs = Net::staConnected() ? WiFi.RSSI() : 0;
     s.heap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024;
@@ -122,7 +121,7 @@ static int32_t value(bool isDns, int k, int i) {
   static const uint32_t totalKb = heap_caps_get_total_size(MALLOC_CAP_INTERNAL) / 1024;
   const SysSample &s = sys.at(i);
   if (k == 1) return s.heap >= totalKb ? 0 : 100 - s.heap * 100 / totalKb;
-  return k == 0 ? max(s.c0, s.c1) : k == 2 ? s.cl : s.rs ? s.rs : INT32_MIN;
+  return k == 0 ? s.cpu : k == 2 ? s.cl : s.rs ? s.rs : INT32_MIN;
 }
 
 // {"iv":10,"n":count,"<key>":[oldest..newest],...}; the last element is "now".

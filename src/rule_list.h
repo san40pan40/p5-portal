@@ -54,4 +54,6 @@ private:
 bool   fsReplace(const char *tmp, const char *dst);   // delete dst, rename tmp to dst; false = rename failed
 size_t fsFree();                                      // free bytes; cached, recalculated after fsChanged()
 void   fsUsage(size_t &used, size_t &total);                // same cache as fsFree()
+bool   fsRemove(const char *path);                            // remove a file and call fsChanged()
+void   fsGrew(size_t bytes);                                 // a file grew: add to the cached used bytes, no recount
 void   fsChanged();                                   // call after a file write or delete

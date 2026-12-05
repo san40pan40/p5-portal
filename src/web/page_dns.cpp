@@ -60,7 +60,6 @@ static void topNums(String &p, uint32_t n, uint32_t of) {
 
 static void topEnd(String &p, int n) { p += n ? "</table></div></section>" : "</section>"; }
 
-// Streamed card by card: the blocklist can be large
 // Read-only text under the upstream field: the fallback server and its state
 static String fallbackHint() {
   const IPAddress sec = dns.secondary();
@@ -129,7 +128,7 @@ static void handleDns() {
       size_t off;
       if (const std::string *r = dns.blocklist().match(d, len)) { src = RuleSource::Blocklist; rule = r->c_str(); }
       else if (const std::string *b = dns.bypassList().match(d, len)) { src = RuleSource::Bypass; rule = b->c_str(); }
-      else if (PresetLists::match(d, len, off, ListHash::h48(d, len)) >= 0 && !dns.presetAllow().match(d, len)) src = RuleSource::Preset;
+      else if (PresetLists::match(d, len, off, ListHash::h48(d, len)) && !dns.presetAllow().match(d, len)) src = RuleSource::Preset;
     }
     if (src != RuleSource::None) p += actionFor(src, d, rule);
     p += "</td></tr>";
@@ -181,7 +180,7 @@ static void handleDns() {
   const PresetLists::Info l = PresetLists::info();
   String attrs = " id=bl";
   if (PresetLists::pending()) cat(attrs, " data-r=", PresetLists::stateCode());
-  cat(p, card("", attrs.c_str()), toggleRow(T(BL_CARD), l.state != PresetLists::OFF, "/dns/bl?id=p5", esc(l.name).c_str()),
+  cat(p, card("", attrs.c_str()), toggleRow(T(BL_CARD), l.state != PresetLists::OFF, "/dns/bl", esc(l.name).c_str()),
       "<p class=hint>");
   if (!strncmp(l.homepage, "https://", 8)) cat(p, "<a href='", esc(l.homepage), "' target=_blank rel=noopener>", esc(l.license), "</a>");
   else p += esc(l.license);
@@ -245,12 +244,12 @@ static void handleDns() {
 
 static void handleToggle() {
   dns.setEnabled(!dns.enabled());
-  finishToggle("/dns", dns.enabled(), T(DNS_TURNED_ON), T(DNS_TURNED_OFF));
+  finishToggle("/dns", Config::F_DNS_ON, dns.enabled(), T(DNS_TURNED_ON), T(DNS_TURNED_OFF));
 }
 
 static void handleSafe() {
   dns.setSafeSearch(!dns.safeSearch());
-  finishToggle("/dns", dns.safeSearch(), T(DNS_SAFE_ON), T(DNS_SAFE_OFF));
+  finishToggle("/dns", Config::F_SAFE, dns.safeSearch(), T(DNS_SAFE_ON), T(DNS_SAFE_OFF));
 }
 
 static void handlePause() {
@@ -265,7 +264,6 @@ static void handleResume() {
 
 // Switch of the preset list: on queues the download (refused when it cannot fit), off deletes the file
 static void handleList() {
-  if (server.arg("id") != PresetLists::ID) return sendError(T(BL_UNKNOWN), "/dns");
   const bool on = PresetLists::info().state == PresetLists::OFF;
   if (uint32_t need = PresetLists::setEnabled(on)) {
     NetFetch::Status st;                          // the same text as a refused download

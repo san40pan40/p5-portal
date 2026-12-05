@@ -70,4 +70,20 @@ template <class F> inline bool object(const char *&p, F f) {
   }
 }
 
+// Calls f(p) with p at each element of the array at p ("[" ... "]"). f must read the element.
+template <class F> inline bool array(const char *&p, F f) {
+  ws(p);
+  if (*p++ != '[') return false;
+  for (;;) {
+    ws(p);
+    if (*p == ']') {
+      p++;
+      return true;
+    }
+    if (!f(p)) return false;
+    ws(p);
+    if (*p == ',') p++;
+  }
+}
+
 }  // namespace JsonMin

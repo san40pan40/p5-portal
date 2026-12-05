@@ -19,9 +19,11 @@ extern uint8_t level;          // lines above this level are not stored (default
 
 void begin();                  // first in setup(): mounts LittleFS, ring, saved lines, previous run tail, boot line, IDF capture
 void loop();                   // saves new lines to flash, starts NTP, writes heap and stack marks every 6 h
-void flush();                  // save the new lines now (loopTask only). Call it before ESP.restart()
+void flush();                  // save the new lines now (loopTask only). Call restartNow() (app.h) before a planned restart
 bool fsMounted();              // LittleFS is mounted (Log::begin() does it)
 void write(Level lv, const char *tag, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+// A warning that can come in floods: it makes no urgent save and stays out of the RTC crash tail.
+void writeNoisy(const char *tag, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
 // Calls f(line, len, ctx) for each complete line in [from, to), without the newline. from = 0: the oldest line.
 // Take `to` from end() first: then end() is the `from` of the next call, and no line comes twice.
@@ -39,6 +41,7 @@ void noteRollback();           // the bootloader started the previous image: res
 
 #define LOGE(tag, ...) Log::write(Log::ERR, tag, __VA_ARGS__)
 #define LOGW(tag, ...) Log::write(Log::WARN, tag, __VA_ARGS__)
+#define LOGW_NOISY(tag, ...) Log::writeNoisy(tag, __VA_ARGS__)
 #define LOGI(tag, ...) Log::write(Log::INFO, tag, __VA_ARGS__)
 #if FW_IS_RELEASE
 #define LOGD(tag, ...) do {} while (0)

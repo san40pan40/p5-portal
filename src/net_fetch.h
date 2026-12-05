@@ -78,8 +78,12 @@ extern "C" const char P5_FW_MAGIC[];
 void markReset();
 void markFeed(const uint8_t *b, size_t n);
 
-// Call after Update.end(true). Returns true when the written image contains the marker.
-// When it does not, makes the running partition the boot partition again and returns false.
-bool imageIsOurs();
+// Writes one chunk of a firmware image (marker scan + Update.write). false = the write failed.
+bool fwSink(const uint8_t *b, size_t n);
+
+// Ends and verifies the image (Update.end(true)) and checks the marker. E_NONE = good image.
+// E_FLASH: Update failed (read Update.errorString()). E_NOT_P5: no marker; the running
+// partition is the boot partition again.
+Err fwEnd();
 
 }  // namespace NetFetch

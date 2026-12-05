@@ -8,6 +8,7 @@
 #include <time.h>
 #include "i18n.h"
 #include "app_network.h"      // internetOk(): start NTP
+#include "parse_min.h"
 #include "rule_list.h"        // fsFree(), fsChanged()
 
 namespace Log {
@@ -94,23 +95,34 @@ static size_t finish(char *b, size_t cap, size_t h, int t) {
   return n;
 }
 
-// Web warnings (refused requests) can come in floods: keep them out of the RTC tail, it keeps crash evidence
-static void put(const char *b, size_t n, Level lv, const char *tag, bool serial) {
+// Noisy warnings (refused web requests) can come in floods: no urgent save, and keep them out of
+// the RTC tail, because it keeps crash evidence
+static void put(const char *b, size_t n, Level lv, bool noisy, bool serial) {
   if (serial) Serial.write((const uint8_t *)b, n);
-  const bool web = lv == WARN && !strcmp(tag, "web");
-  if (lv <= WARN && strcmp(tag, "web")) s_urgent = true;   // refused web requests can come in floods: not urgent
-  append(b, n, !web);
+  if (lv <= WARN && !noisy) s_urgent = true;
+  append(b, n, !noisy);
 }
 
-void write(Level lv, const char *tag, const char *fmt, ...) {
+static void vwrite(Level lv, bool noisy, const char *tag, const char *fmt, va_list ap) {
   if (lv > level || !s_buf) return;
   char b[192];
   size_t h = header(b, sizeof(b), lv, tag);
+  int t = vsnprintf(b + h, sizeof(b) - h - 1, fmt, ap);
+  put(b, finish(b, sizeof(b), h, t), lv, noisy, true);
+}
+
+void write(Level lv, const char *tag, const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  int t = vsnprintf(b + h, sizeof(b) - h - 1, fmt, ap);
+  vwrite(lv, false, tag, fmt, ap);
   va_end(ap);
-  put(b, finish(b, sizeof(b), h, t), lv, tag, true);
+}
+
+void writeNoisy(const char *tag, const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vwrite(WARN, true, tag, fmt, ap);
+  va_end(ap);
 }
 
 // The mark after the previous run lines
@@ -146,7 +158,7 @@ static int idfHook(const char *fmt, va_list ap) {
       if (lv <= level && (size_t)(s - b) >= h) {
         memcpy(s - h, hd, h);
         char *l = s - h;
-        put(l, finish(l, sizeof(b) - (l - b), h, len), lv, "idf", false);   // the console has it already
+        put(l, finish(l, sizeof(b) - (l - b), h, len), lv, false, false);   // the console has it already
       }
     }
     busy = false;
@@ -208,10 +220,9 @@ void clear() {
   r.crc = hdrCrc();
   portEXIT_CRITICAL(&s_mux);
   if (s_fsOk) {                         // the saved lines go too, else they come back after a restart
-    LittleFS.remove(P0);
-    LittleFS.remove(P1);
+    fsRemove(P0);
+    fsRemove(P1);
     s_sz0 = 0;
-    fsChanged();
   }
 }
 
@@ -220,18 +231,23 @@ void clear() {
 // "2026-12-05T14:03:22 ..." -> seconds since 1970 (UTC). No scanf: it is big.
 static bool parseDate(const char *l, size_t n, time_t &out) {
   if (n < 21 || l[4] != '-' || l[7] != '-' || l[10] != 'T' || l[13] != ':' || l[16] != ':' || l[19] != ' ') return false;
-  int v[6], k = 0;
-  for (int i : {0, 5, 8, 11, 14, 17}) {
-    if (l[i] < '0' || l[i] > '9' || l[i + 1] < '0' || l[i + 1] > '9') return false;
-    v[k++] = (l[i] - '0') * 10 + (l[i + 1] - '0');
+  int v[5], k = 0;                        // month, day, hour, minute, second
+  for (int i : {5, 8, 11, 14, 17}) {
+    const char *s = l + i;
+    uint32_t x;
+    if (!ParseMin::num(s, 10, 2, x) || s != l + i + 2) return false;
+    v[k++] = x;
   }
-  int y = (l[0] - '0') * 1000 + (l[1] - '0') * 100 + (l[2] - '0') * 10 + (l[3] - '0');
-  if (y < 2025 || v[1] < 1 || v[1] > 12 || v[2] < 1 || v[2] > 31) return false;
+  const char *s = l;
+  uint32_t u;
+  if (!ParseMin::num(s, 10, 4, u) || s != l + 4) return false;
+  const int y = u;
+  if (y < 2025 || v[0] < 1 || v[0] > 12 || v[1] < 1 || v[1] > 31) return false;
   // Days since 1970 (civil date algorithm)
-  int m = v[1], yy = m <= 2 ? y - 1 : y;
-  int era = yy / 400, yoe = yy - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + v[2] - 1;
-  long days = (long)era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468 + 0;
-  out = (time_t)days * 86400 + v[3] * 3600 + v[4] * 60 + v[5];
+  int m = v[0], yy = m <= 2 ? y - 1 : y;
+  int era = yy / 400, yoe = yy - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + v[1] - 1;
+  long days = (long)era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+  out = (time_t)days * 86400 + v[2] * 3600 + v[3] * 60 + v[4];
   return true;
 }
 
@@ -263,16 +279,13 @@ static void retention() {
   time_t now = time(nullptr), last;
   if (!s_fsOk || now < MIN_TIME || !LittleFS.exists(P1) || !lastDate(P1, last)) return;
   if (now - last > (time_t)KEEP_S) {
-    LittleFS.remove(P1);
-    fsChanged();
+    fsRemove(P1);
   }
 }
 
 static void rotate() {
-  LittleFS.remove(P1);
-  if (!LittleFS.rename(P0, P1)) LittleFS.remove(P0);   // never let log0 grow past FILE_MAX
+  if (!fsReplace(P0, P1)) fsRemove(P0);   // never let log0 grow past FILE_MAX
   s_sz0 = 0;
-  fsChanged();
   retention();
 }
 
@@ -285,7 +298,12 @@ void flush() {
   more = s_saved < s_end;
   portEXIT_CRITICAL(&s_mux);
   if (!more) return;
-  if (fsFree() < MIN_FREE) {            // no space: skip the write, tell it once
+  size_t fr = fsFree();
+  if (fr < 2 * MIN_FREE) {              // near the limit: the cache can be too high, count again
+    fsChanged();
+    fr = fsFree();
+  }
+  if (fr < MIN_FREE) {                  // no space: skip the write, tell it once
     if (!s_warnedFull) {
       s_warnedFull = true;
       LOGW("sys", "flash is full: new log lines are not saved");
@@ -294,6 +312,7 @@ void flush() {
   }
   File f;
   char ch[512];
+  const uint32_t sz0 = s_sz0;
   bool skipping = false;                // the ring went past the saved position: drop the cut first line
   for (;;) {
     uint32_t got;
@@ -339,7 +358,7 @@ void flush() {
     s_warnedFull = false;               // a write works again: tell the next failure too
   }
   if (f) f.close();
-  fsChanged();
+  if (s_sz0 > sz0) fsGrew(((s_sz0 + 4095) / 4096 - (sz0 + 4095) / 4096) * 4096);   // after a rotate fsReplace did fsChanged()
 }
 
 static bool s_rolledBack;

@@ -89,6 +89,14 @@ static bool markValid(const char *why) {
 // A planned restart means the firmware runs: without this, the bootloader would roll it back
 bool confirmNow() { return markValid(" (planned restart)"); }
 
+// Call this for each planned restart, never ESP.restart() alone
+void restartNow() {
+  confirmNow();                // marks the RUNNING image only, never a new OTA image
+  Net::beforeRestart();        // the uplink drop is planned
+  Log::flush();                // keep the last lines of this run
+  ESP.restart();
+}
+
 static void confirmImage() {
   if (s_pendVerify && Net::uptimeSec() >= VERIFY_S) markValid("");
 }
@@ -115,8 +123,8 @@ void setup() {
   dns.loadLists();
   PresetLists::begin();                     // downloaded blocklists (/bl), checked after the user's list
   Devices::begin();                         // remembered devices, before DNS and the frame hook
-  dns.begin(Config::AP_IP, Config::AP_MASK);
-  AntiBypass::begin(Config::AP_IP);         // frame hook for AP clients
+  dns.begin();
+  AntiBypass::begin();       // frame hook for AP clients
   Config::loadDns();
   LOGI("dns", "filter %s, rules: %u, DoH servers: %u, upstream %s",
                 dns.enabled() ? "on" : "off", (unsigned)dns.blocklist().size(),

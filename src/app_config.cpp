@@ -13,8 +13,8 @@ const char *const DEFAULT_AP_PASS = "12345678";
 const char *const DEFAULT_WEB_USER = "admin";
 const char *const DEFAULT_WEB_PASS = "admin";
 
-const IPAddress AP_IP(192, 168, 4, 1);
-const IPAddress AP_MASK(255, 255, 255, 0);
+const IPAddress AP_IP(AP_IP_U32);
+const IPAddress AP_MASK(AP_MASK_U32);
 const IPAddress DHCP_START(192, 168, 4, 2);
 
 Settings settings;
@@ -43,7 +43,7 @@ static const char *K_TXP        = "txp";     // TxPower
 static const char *K_LED        = "led";     // status LED on; no key = on
 static const char *K_LOGLV      = "loglv";   // log level: 1 errors, 2 warnings, 3 info
 static const char *K_DEVS     = "devs";    // remembered devices (devices_blob.h)
-static const char *K_BL         = "bl";      // preset lists: comma-separated ids (only "p5" exists now)
+static const char *K_BL         = "bl";      // preset list: "p5" = on, "" = off
 
 static Preferences prefs;
 
@@ -51,8 +51,6 @@ static Preferences prefs;
 bool sameNet(IPAddress a, IPAddress b, IPAddress mask) {
   return ((uint32_t)a & (uint32_t)mask) == ((uint32_t)b & (uint32_t)mask);
 }
-
-bool inApSubnet(IPAddress ip) { return sameNet(ip, AP_IP, AP_MASK); }
 
 bool validApConfig(const String &ssid, const String &pass) {
   return ssid.length() >= 1 && ssid.length() <= 32 && pass.length() >= 8 && pass.length() <= 63;
@@ -189,9 +187,8 @@ void load() {
   if (!s.webUser.length()) s.webUser = DEFAULT_WEB_USER;
   s.txPower = prefs.getUChar(K_TXP, TXP_AUTO);
   s.led = prefs.getBool(K_LED, true);
-  s.logLevel = prefs.getUChar(K_LOGLV, Log::INFO);
-  if (s.logLevel < Log::ERR || s.logLevel > Log::INFO) s.logLevel = Log::INFO;
-  Log::level = s.logLevel;
+  Log::level = prefs.getUChar(K_LOGLV, Log::INFO);
+  if (Log::level < Log::ERR || Log::level > Log::INFO) Log::level = Log::INFO;
   if (s.txPower > TXP_LOW) s.txPower = TXP_AUTO;
 
   // Uplink networks. Older firmware kept one network in sta_* / st_* keys: migrate it once.
@@ -261,13 +258,20 @@ void save() {
   prefs.putBool(K_GUARD_DOH, AntiBypass::blockDohIps());
   prefs.putUChar(K_TXP, s.txPower);
   prefs.putBool(K_LED, s.led);
-  prefs.putUChar(K_LOGLV, s.logLevel);
+  prefs.putUChar(K_LOGLV, Log::level);
   prefs.end();
 }
 
 void saveLogLevel() {
   prefs.begin(NS, false);
-  prefs.putUChar(K_LOGLV, settings.logLevel);
+  prefs.putUChar(K_LOGLV, Log::level);
+  prefs.end();
+}
+
+void saveFlag(Flag f, bool on) {
+  static const char *const KEYS[] = {K_DNS_ON, K_SAFE, K_GUARD_ON, K_GUARD_DOH, K_LED, K_WEB_AUTH};
+  prefs.begin(NS, false);
+  prefs.putBool(KEYS[f], on);
   prefs.end();
 }
 
@@ -279,7 +283,7 @@ void saveTxPower() {
 
 bool presetListOn() {
   prefs.begin(NS, true);
-  const bool on = prefs.getString(K_BL, "").indexOf("p5") >= 0;
+  const bool on = prefs.getString(K_BL, "").length() > 0;   // any stored id: the list is on
   prefs.end();
   return on;
 }

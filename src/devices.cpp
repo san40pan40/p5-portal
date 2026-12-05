@@ -29,15 +29,13 @@ static std::atomic<uint8_t> s_macCur{0};
 static std::atomic<uint32_t> s_macSeq{0};
 
 // Host names from DHCP: the Wi-Fi task posts them in a queue, loopTask moves them into the table.
-struct HostMsg { uint8_t mac[6]; char name[DhcpMin::HOST_LEN]; };
-struct HostRec { uint8_t mac[6]; char name[DhcpMin::HOST_LEN]; };
+struct HostName { uint8_t mac[6]; char name[DhcpMin::HOST_LEN]; };
 static constexpr uint8_t HOST_MAX = 16;
 static QueueHandle_t s_hostQ = nullptr;
-static HostRec s_host[HOST_MAX];
+static HostName s_host[HOST_MAX];
 static uint8_t s_hostNext = 0;
-// Time of the last refresh that saw a remembered device
-struct Seen { uint8_t mac[6]; uint32_t ms; };
-static Seen s_seen[MAX_KNOWN];
+// Time of the last refresh that saw a remembered device; same index as s_known, 0 = never
+static uint32_t s_seenMs[MAX_KNOWN];
 static volatile bool s_dirty = false;       // set by Wi-Fi events: refresh at once
 
 static void save() {
@@ -79,19 +77,10 @@ static void refresh() {
         if (!memcmp(old[k].mac, c.mac, 6)) c.sinceMs = old[k].sinceMs;
     }
   }
-  // Last-seen times: keep a slot for each remembered device only
-  for (uint8_t j = 0; j < MAX_KNOWN; j++)
-    if (s_seen[j].ms && findKnown(s_seen[j].mac) < 0) s_seen[j].ms = 0;
+  // Last-seen times of the remembered devices
   for (uint8_t i = 0; i < s_cliN; i++) {
-    if (findKnown(s_cli[i].mac) < 0) continue;
-    Seen *slot = nullptr;
-    for (uint8_t j = 0; j < MAX_KNOWN && !slot; j++)
-      if (s_seen[j].ms && !memcmp(s_seen[j].mac, s_cli[i].mac, 6)) slot = &s_seen[j];
-    for (uint8_t j = 0; j < MAX_KNOWN && !slot; j++)
-      if (!s_seen[j].ms) slot = &s_seen[j];
-    if (!slot) continue;
-    memcpy(slot->mac, s_cli[i].mac, 6);
-    slot->ms = millis() | 1;   // never 0
+    const int k = findKnown(s_cli[i].mac);
+    if (k >= 0) s_seenMs[k] = millis() | 1;   // never 0
   }
   // Hook table: remembered devices only. A MAC that is not here reads as mode 1.
   // Build it apart and write it only when it changed: a write makes the hook read mode 1 for a moment.
@@ -142,7 +131,7 @@ void begin() {
   s_knownN = (uint8_t)DevBlob::parse(buf, len, s_known, MAX_KNOWN);
   if (len && !s_knownN) LOGW("dev", "stored device list is unreadable - ignoring it");
   LOGI("dev", "%u remembered devices", (unsigned)s_knownN);
-  s_hostQ = xQueueCreate(4, sizeof(HostMsg));
+  s_hostQ = xQueueCreate(4, sizeof(HostName));
   refresh();
   WiFi.onEvent(onStaEvent, ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED);
   WiFi.onEvent(onStaEvent, ARDUINO_EVENT_WIFI_AP_STADISCONNECTED);
@@ -150,16 +139,16 @@ void begin() {
 
 void postHostName(const uint8_t *mac, const char *name) {
   if (!s_hostQ) return;
-  HostMsg m;
+  HostName m;
   memcpy(m.mac, mac, 6);
   memcpy(m.name, name, sizeof(m.name));
   xQueueSend(s_hostQ, &m, 0);       // a full queue drops the name: the client sends it again
 }
 
 static void drainHostNames() {
-  HostMsg m;
+  HostName m;
   while (s_hostQ && xQueueReceive(s_hostQ, &m, 0) == pdTRUE) {
-    HostRec *r = nullptr;
+    HostName *r = nullptr;
     for (uint8_t i = 0; i < HOST_MAX && !r; i++)
       if (!memcmp(s_host[i].mac, m.mac, 6)) r = &s_host[i];
     if (!r) { r = &s_host[s_hostNext]; s_hostNext = (s_hostNext + 1) % HOST_MAX; }   // oldest entry goes
@@ -182,9 +171,8 @@ bool isOnline(const uint8_t *mac) {
 }
 
 uint32_t lastSeenMs(const uint8_t *mac) {
-  for (uint8_t j = 0; j < MAX_KNOWN; j++)
-    if (s_seen[j].ms && !memcmp(s_seen[j].mac, mac, 6)) return s_seen[j].ms;
-  return 0;
+  const int k = findKnown(mac);
+  return k >= 0 ? s_seenMs[k] : 0;
 }
 
 void loop() {
@@ -216,6 +204,7 @@ static void setName(Known &k, const char *name) {
 
 bool remember(const uint8_t *mac, const char *name, uint8_t mode) {
   if (s_knownN >= MAX_KNOWN || findKnown(mac) >= 0) return false;
+  s_seenMs[s_knownN] = 0;
   Known &k = s_known[s_knownN++];
   memset(&k, 0, sizeof(k));
   memcpy(k.mac, mac, 6);
@@ -239,7 +228,9 @@ bool forget(const uint8_t *mac) {
   const int i = findKnown(mac);
   if (i < 0) return false;
   memmove(&s_known[i], &s_known[i + 1], (s_knownN - i - 1) * sizeof(Known));
+  memmove(&s_seenMs[i], &s_seenMs[i + 1], (s_knownN - i - 1) * sizeof(uint32_t));
   s_knownN--;
+  s_seenMs[s_knownN] = 0;
   save();
   refresh();
   return true;

@@ -11,7 +11,7 @@ Work in batches. One batch = one coder run (or a few, in order), one review, one
 Each batch lists its files. A later batch does not redo the work of an earlier batch.
 Releases: v0.3.0 after batch 4, v0.4.0 after batch 7. The next release comes after the final polish.
 
-Status on 2026-12-04: Batch 10 is in progress. Flash is at 89.6 %. Next: flash the board and run the open board checks, then the heat test, then the board tests with the user.
+Status on 2026-12-05: Batches 10, 10b, 10c and 11 are done. Flash is at 90.2 %. Development paused by the user on 2026-12-05. Next: Batch 12 run 3.
 
 ### Batch 8. Devices and per-device access — done 2026-12-04
 Not tested with a phone on the AP yet. Manual test (the user, a phone on the AP):
@@ -57,6 +57,14 @@ Use p5-architect for the analysis and p5-coder for the fixes. Measure before and
 
 ### Batch 11. UI fixes from two external UI audits — done 2026-12-05
 Allowlist button text, offline chip, AP save confirmation, one router signal value, +/− chart change, tiles as links, "Found N of M". Check in a browser.
+
+### Batch 12. Simplify the whole project (user request, 2026-12-05) — paused by the user
+- [x] Run 1, web layer and i18n (`5cea032`). Run 2, system modules (restartNow, dropUplink, fsRemove, JsonMin::array, NetFetch::fwEnd, saveFlag, one cpu byte).
+- [ ] Run 3, DNS and speed: `RuleCore::match` skips the `*.` probe when a list has no wildcard rules. dns_wire `ttl()` helper, drop the `validate` flag of `rewriteTtls`, move `rd16` above `hasOpt`. One `sockaddr` helper in dns_filter.cpp. Start DNS and the web server before the preset list loads. Append the saved log in chunks at boot (not byte by byte). `idfHook` checks the level before `vsnprintf`. `page_log.cpp` `addRow` without String copies. Reuse the station list and RSSI of `Devices::refresh` in txTick, metrics, /api/status and beginPage.
+- [ ] Then: one p5-reviewer run on Batch 12, then `/security-review` on Batch 12.
+- [ ] Then: check all 6 pages with the `guide` design and editorial topics and the `dataviz` skill. Take Chrome screenshots at desktop width and at 360 px. Fix the findings.
+- Not done (risk): the `Ask`/`Pending` refactor in the DNS hot path, one IPv4 parse in the RX hook, the single-network retry policy, `?since=` for /api/hist, a longer idle delay in `loop()`.
+- `.github/workflows/build.yml` is ready but not committed (see Last).
 
 ### Last. Polish before the final release (user decision: CI comes last)
 - [ ] `.github/workflows/build.yml` on push and PR: build, fail above 92 % flash, native tests, Python tests. `.clang-format` check, `pio check` (cppcheck) as a job that does not block.

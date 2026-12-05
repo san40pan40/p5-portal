@@ -69,12 +69,12 @@ static void handleGuard() {
 
 static void handleToggle() {
   AntiBypass::setEnabled(!AntiBypass::enabled());
-  finishToggle("/bypass", AntiBypass::enabled(), T(GD_ON), T(GD_OFF));
+  finishToggle("/bypass", Config::F_GUARD_ON, AntiBypass::enabled(), T(GD_ON), T(GD_OFF));
 }
 
 static void handleIpToggle() {
   AntiBypass::setBlockDohIps(!AntiBypass::blockDohIps());
-  finishToggle("/bypass", AntiBypass::blockDohIps(), T(GD_STRICT_ON), T(GD_STRICT_OFF));
+  finishToggle("/bypass", Config::F_GUARD_DOH, AntiBypass::blockDohIps(), T(GD_STRICT_ON), T(GD_STRICT_OFF));
 }
 
 static void handleReset() {

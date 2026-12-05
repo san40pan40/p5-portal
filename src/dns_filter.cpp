@@ -1,5 +1,6 @@
 #include "dns_filter.h"
 #include "anti_bypass.h"      // AntiBypass::enabled() — whether the DoH list applies
+#include "app_config.h"       // AP subnet check
 #include "dns_lock.h"         // the rule sets and the preset table are read under it
 #include "dns_wire.h"         // DnsWire:: name parser, local zones, canaries, OPT check
 #include "i18n.h"             // UI texts: why the filter rejects an upstream
@@ -20,13 +21,13 @@ static const char *const DEFAULT_BLOCKLIST[] = {
   "adservice.google.com", "app-measurement.com", "ads.yahoo.com",
   "adnxs.com", "taboola.com", "outbrain.com", "criteo.com",
 };
-// Default DoH/DoT servers for the Guard. A browser or phone first resolves their address through
-// the system DNS (us); on 0.0.0.0 it falls back to plain DNS.
 // Captive-portal checks: without them a phone decides that the Wi-Fi has no internet
 static const char *const DEFAULT_ALLOW[] = {
   "connectivitycheck.gstatic.com", "captive.apple.com", "www.msftconnecttest.com", "detectportal.firefox.com",
 };
 
+// Default DoH/DoT servers for the Guard. A browser or phone first resolves their address through
+// the system DNS (us); on 0.0.0.0 it falls back to plain DNS.
 static const char *const DEFAULT_BYPASS[] = {
   "dns.google", "cloudflare-dns.com", "one.one.one.one", "doh.opendns.com",
   "dns.quad9.net", "dns.adguard.com", "dns.adguard-dns.com", "dns.nextdns.io",
@@ -88,9 +89,7 @@ DnsFilter::DnsFilter()
 bool DnsFilter::loadLists() { return _block.load() & _bypass.load() & _allow.load() & _pallow.load(); }   // `&`, not `&&`: always load both
 
 // ================================================================ start and upstream
-void DnsFilter::begin(IPAddress apIp, IPAddress apMask) {
-  _apIp   = apIp;
-  _apMask = apMask;
+void DnsFilter::begin() {
   const size_t rawBytes = MAX_PENDING * RAW_MAX;
   _raw = (uint8_t *)heap_caps_malloc(rawBytes, MALLOC_CAP_SPIRAM);
   if (!_raw) _raw = (uint8_t *)malloc(rawBytes);   // no PSRAM: 20 KB of internal RAM
@@ -184,7 +183,7 @@ uint32_t DnsFilter::stackFree() const { return _task ? uxTaskGetStackHighWaterMa
 // _upstream is never forbidden, so forwarding does not re-check it.
 const char *DnsFilter::forbiddenUpstream(IPAddress ip) const {
   if (ip[0] == 0 || ip[0] == 127 || ip[0] >= 224) return T(UP_SPECIAL);
-  if (((uint32_t)ip & (uint32_t)_apMask) == ((uint32_t)_apIp & (uint32_t)_apMask)) return T(UP_AP_NET);
+  if (Config::inApSubnet(ip)) return T(UP_AP_NET);
   if ((uint32_t)_staSelf && ip == _staSelf) return T(UP_SELF);
   if ((uint32_t)_staGw && ip == _staGw) return T(UP_ROUTER);
   return nullptr;
@@ -310,8 +309,8 @@ bool DnsFilter::readSocket(int fd, bool client) {
 
 // Queries come only from the AP subnet or the home subnet. Others are dropped without an answer.
 bool DnsFilter::allowedSource(IPAddress ip) const {
-  const uint32_t a = (uint32_t)ip, am = (uint32_t)_apMask;
-  if ((a & am) == ((uint32_t)_apIp & am)) return true;
+  const uint32_t a = (uint32_t)ip;
+  if (Config::inApSubnet(a)) return true;
   const uint32_t sm = _staMask.load();
   return sm && (a & sm) == _staNet.load();
 }
@@ -506,7 +505,7 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
   const uint64_t h48 = ListHash::h48(name, n);
   const char *ruleTxt = nullptr;                 // for the log: rule text, or the matching suffix of a preset
   char ruleBuf[sizeof(DnsLogEntry::rule)];       // copy of the rule text: the rule may go after the unlock
-  int list = -1;
+  bool list = false;
   size_t sfx = 0;
   RuleSource src = RuleSource::None;
   uint8_t rcode = RC_OK;
@@ -529,9 +528,9 @@ void DnsFilter::handleQuery(int len, IPAddress ip, uint16_t port) {
       // paused: the user blocklist and the preset lists do not block
     } else if ((rule = _block.match(name, n, _key))) {
       src = RuleSource::Blocklist;               // user blocklist
-    } else if ((list = PresetLists::match(name, n, sfx, h48)) >= 0) {
+    } else if ((list = PresetLists::match(name, n, sfx, h48))) {
       if (_pallow.match(name, n, _key)) {
-        list = -1;                               // the user allowed this name: the preset list does not block it
+        list = false;                            // the user allowed this name: the preset list does not block it
       } else {
         src = RuleSource::Preset;                // downloaded preset list
         ruleTxt = name + sfx;

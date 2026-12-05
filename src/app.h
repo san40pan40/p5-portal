@@ -12,3 +12,5 @@ void feedWdt();
 uint32_t verifyWaitSec();
 // Call before each planned restart. Marks the running image valid if it waits for its check and runs well.
 bool confirmNow();
+// Planned restart: confirm the image, plan the uplink drop, flush the log, then restart. Never returns.
+void restartNow();

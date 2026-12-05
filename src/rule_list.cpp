@@ -186,6 +186,17 @@ size_t fsFree() {
   return t - u;
 }
 
+bool fsRemove(const char *path) {
+  const bool ok = LittleFS.remove(path);
+  fsChanged();
+  return ok;
+}
+
+// A file grew by whole blocks: update the cached value, no recount
+void fsGrew(size_t bytes) {
+  if (!s_fsStale) s_fsUsed += bytes;
+}
+
 bool fsReplace(const char *tmp, const char *dst) {
   LittleFS.remove(dst);
   const bool ok = LittleFS.rename(tmp, dst);

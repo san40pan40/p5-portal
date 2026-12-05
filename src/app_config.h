@@ -16,6 +16,8 @@ extern const char *const DEFAULT_WEB_USER;   // "admin"
 extern const char *const DEFAULT_WEB_PASS;   // "admin"
 
 // Our own access point network
+constexpr uint32_t AP_IP_U32   = 0x0104A8C0;   // 192.168.4.1 as an IPAddress uint32 (first byte lowest)
+constexpr uint32_t AP_MASK_U32 = 0x00FFFFFF;   // 255.255.255.0
 extern const IPAddress AP_IP;       // 192.168.4.1 — also the panel and DNS address for AP clients
 extern const IPAddress AP_MASK;
 extern const IPAddress DHCP_START;
@@ -45,7 +47,6 @@ struct Settings {
   String   webUser, webPass;  // panel login and password (never empty)
   uint8_t  txPower = TXP_AUTO; // TxPower
   bool     led = true;        // status LED on (off: dark 30 s after boot)
-  uint8_t  logLevel = 3;      // Log::Level: 1 errors, 2 warnings and errors, 3 info and higher
 };
 
 extern Settings settings;
@@ -58,16 +59,18 @@ bool presetListOn();   // the preset list "p5" is on (NVS "bl")
 void setPresetListOn(bool on);
 size_t loadDevices(uint8_t *buf, size_t max);       // NVS "devs" blob; returns its length, 0 = none
 void saveDevices(const uint8_t *buf, size_t len);
-void saveLogLevel();   // write only settings.logLevel
+void saveLogLevel();   // write only Log::level
+// On/off switches: write one key, not the whole settings
+enum Flag : uint8_t { F_DNS_ON, F_SAFE, F_GUARD_ON, F_GUARD_DOH, F_LED, F_WEB_AUTH };
+void saveFlag(Flag f, bool on);
 void saveTxPower();    // write only settings.txPower (applies without a restart)
 
 // ---- Validation (shared by NVS loading and the web form) ----
 bool sameNet(IPAddress a, IPAddress b, IPAddress mask);
-bool inApSubnet(IPAddress ip);
 bool netsReadOnly();   // the saved networks use a newer format: do not edit
-// Same /24 as the AP (uint32 in network order). Lock-free: safe in the Wi-Fi RX hook.
-inline bool sameNet24(uint32_t a, uint32_t b) { return ((a ^ b) & 0x00FFFFFFu) == 0; }
-inline bool apHost(uint32_t ip) { return ip && sameNet24(ip, (uint32_t)AP_IP); }
+// In the AP subnet (an IPAddress converts to uint32_t). Lock-free: safe in the Wi-Fi RX hook.
+inline bool inApSubnet(uint32_t ip) { return ((ip ^ AP_IP_U32) & AP_MASK_U32) == 0; }
+inline bool apHost(uint32_t ip) { return ip && inApSubnet(ip); }
 bool validApConfig(const String &ssid, const String &pass);
 // Parses the strings into out. Returns an error message, or "" if the address is usable.
 String checkStatic(const String &ip, const String &mask, const String &gw, StaticIp &out);

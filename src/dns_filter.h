@@ -7,7 +7,7 @@
  *   - otherwise             -> forward the query to a real DNS server (upstream)
  *                              and relay its answer to the client
  *
- * Two rule lists (see rule_list.h):
+ * Four rule lists (see rule_list.h):
  *   blocklist  — the user's blocklist (/blocklist.txt)
  *   allowList  — the only names a device in mode 2 may resolve (/allow_only.txt)
  *   presetAllow — names of the preset lists that are allowed (/allow.txt); the user blocklist wins
@@ -42,7 +42,7 @@ public:
 
   DnsFilter();
   // AP address + mask, so the upstream can't be us. Starts the DNS task: call after loadLists().
-  void begin(IPAddress apIp, IPAddress apMask);
+  void begin();
   bool loadLists();
 
   RuleList &blocklist()  { return _block; }
@@ -227,7 +227,7 @@ private:
   uint8_t  *_raw = nullptr;                       // MAX_PENDING raw slots of RAW_MAX bytes (PSRAM)
   Client    _cli[MAX_CLIENTS];
   TaskHandle_t _task = nullptr;
-  IPAddress _apIp, _apMask, _staSelf, _staGw;
+  IPAddress _staSelf, _staGw;
   std::atomic<uint32_t> _staNet{0}, _staMask{0};  // home subnet; written by loopTask, read by the DNS task
   std::atomic<uint32_t> _upstream{(uint32_t)defaultUpstream()};   // read by the DNS path, written by loopTask
   std::atomic<bool>     _flushReq{false};        // upstream, home address or filter changed: reset upstream state, clear cache

@@ -8,7 +8,7 @@
 #include <esp_heap_caps.h>
 #include <LittleFS.h>
 #include "app_board.h"
-#include "rule_list.h"         // fsChanged()
+#include "rule_list.h"         // fsRemove(), fsChanged()
 #include "version_gen.h"
 
 namespace NetFetch {
@@ -102,16 +102,21 @@ void markFeed(const uint8_t *b, size_t n) {
   }
 }
 
-static bool fwSink(const uint8_t *b, size_t n) {
+bool fwSink(const uint8_t *b, size_t n) {
   markFeed(b, n);
   return Update.write((uint8_t *)b, n) == n;
 }
 
-bool imageIsOurs() {
+static bool imageIsOurs() {
   if (s_mark == sizeof(P5_FW_MAGIC) - 1) return true;
   LOGW("ota", "no P5 Portal marker in the image: refused");
   esp_ota_set_boot_partition(esp_ota_get_running_partition());
   return false;
+}
+
+Err fwEnd() {
+  if (!Update.end(true)) return E_FLASH;
+  return imageIsOurs() ? E_NONE : E_NOT_P5;
 }
 
 // Download the release asset (GitHub redirects to its asset CDN) straight into the OTA partition.
@@ -137,8 +142,8 @@ static void runInstall(NetworkClient &c, HTTPClient &h) {
   markReset();                                   // only after begin(): Update now belongs to this job
   int got;
   Err e = pump(h, len, fwSink, got);
-  if (e == E_NONE && !Update.end(true)) e = E_FLASH;
-  if (e == E_NONE && !imageIsOurs()) {
+  if (e == E_NONE) e = fwEnd();
+  if (e == E_NOT_P5) {
     Board::setActivity(Board::IDLE);
     return finish(FAILED, E_NOT_P5);
   }
@@ -164,8 +169,7 @@ static void runGet(NetworkClient &c, HTTPClient &h) {
   if (code != 200) return httpFail(code);
   const int len = h.getSize();
   if (len <= 0) return finish(FAILED, E_SIZE);
-  LittleFS.remove(s_path);                       // a leftover of a failed attempt
-  fsChanged();                                   // the free space changed
+  fsRemove(s_path);                              // a leftover of a failed attempt
   if ((size_t)len > s_max) {
     char d[12];
     snprintf(d, sizeof(d), "%u", (unsigned)(s_max / 1024));
@@ -176,8 +180,8 @@ static void runGet(NetworkClient &c, HTTPClient &h) {
   int got;
   Err e = pump(h, len, fileSink, got);
   s_file.close();
-  if (e != E_NONE) LittleFS.remove(s_path);
-  fsChanged();
+  if (e != E_NONE) fsRemove(s_path);
+  else fsChanged();                              // the free space changed
   if (e != E_NONE) return finish(FAILED, e == E_FLASH ? E_FS : e);
   LOGI("ota", "%s: %d bytes", s_path, got);
   finish(DONE);

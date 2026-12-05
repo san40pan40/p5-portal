@@ -2,7 +2,7 @@
 /*
  * Metrics — history for the charts (one sample every 10 s, the last hour) and top-10 tables.
  * Fixed-size buffers only (~6 KB), nothing grows; everything resets on reboot.
- *   sys: CPU load per core (%), free internal heap (KB), AP clients, router RSSI (dBm, 0 = no link).
+ *   sys: CPU load (%, the higher of the two cores), free internal heap (KB), AP clients, router RSSI (dBm, 0 = no link).
  *   /api/hist sends cpu (higher core), ram (% of internal heap in use), cl, rs.
  *   dns: per-interval queries, blocked, failed, average upstream answer time (ms)
  * Top tables use "Space-Saving": 32 counters; a new key replaces the smallest one (count = min + 1).

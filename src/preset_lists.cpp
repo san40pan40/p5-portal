@@ -7,7 +7,8 @@
 #include "dns_lock.h"         // the DNS path reads s_hs/s_count under it
 #include "app_config.h"       // on/off in NVS
 #include "app_network.h"      // Net::internetOk(): downloads only while the internet is up
-#include "rule_list.h"        // fsReplace(), fsFree(), fsChanged()
+#include "parse_min.h"
+#include "rule_list.h"        // fsReplace(), fsRemove(), fsFree(), fsChanged()
 #include "json_min.h"         // index.json reader
 #include "list_hash.h"        // 48-bit hash, binary search
 
@@ -109,8 +110,7 @@ static Err load(const char *p, bool verifyOnly = false) {
     free(hs);
     if (e == E_BAD_FILE) {
       LOGW("list", "%s: bad file, deleted", p);
-      LittleFS.remove(p);
-      fsChanged();
+      fsRemove(p);
     }
     return e;
   }
@@ -126,14 +126,14 @@ static Err load(const char *p, bool verifyOnly = false) {
 
 // h = FNV-1a 64 of each suffix; the list stores (h ^ h >> 48) & 0xFFFFFFFFFFFF (see build_lists.py).
 // fullHash: the hash of the full name (o = 0), already computed by the caller.
-static int lookup(const char *name, size_t n, size_t &off, uint64_t fullHash) {
+static bool lookup(const char *name, size_t n, size_t &off, uint64_t fullHash) {
   for (size_t o = 0;;) {
     const char *dot = (const char *)memchr(name + o, '.', n - o);
-    if (!dot) return -1;                              // a bare TLD is never looked up
+    if (!dot) return false;                              // a bare TLD is never looked up
     const uint64_t h = o ? ListHash::h48(name + o, n - o) : fullHash;
     if (ListHash::find(s_hs, s_count, h)) {
       off = o;
-      return 0;
+      return true;
     }
     o = dot - name + 1;
   }
@@ -151,11 +151,11 @@ void profileLog() {
 }
 #endif
 
-int match(const char *name, size_t n, size_t &off, uint64_t h48) {
-  if (!s_hs) return -1;
+bool match(const char *name, size_t n, size_t &off, uint64_t h48) {
+  if (!s_hs) return false;
 #ifdef P5_PROFILE                                     // lookup timing; profileLog() prints it
   const uint32_t t0 = micros();
-  const int hit = lookup(name, n, off, h48);
+  const bool hit = lookup(name, n, off, h48);
   const uint32_t us = micros() - t0;
   s_profUs += us;
   s_profMax = max(s_profMax, us);
@@ -168,8 +168,6 @@ int match(const char *name, size_t n, size_t &off, uint64_t h48) {
 
 // ================================================================ index.json (minimal JSON reader)
 // Only what index.json needs: {"lists":[{flat object}, ...]}. The reader is in json_min.h.
-using JsonMin::ws;
-
 static bool readEntry(const char *&p, Meta &e) {
   return JsonMin::object(p, [&e](const char *k, const char *&p) {
     struct { const char *k; char *dst; size_t n; } S[] = {{"id", e.id, sizeof(e.id)}, {"name", e.name, sizeof(e.name)},
@@ -178,7 +176,7 @@ static bool readEntry(const char *&p, Meta &e) {
     for (auto &s : S)
       if (!strcmp(k, s.k)) return *p == '"' ? JsonMin::str(p, s.dst, s.n) : true;
     uint32_t *num = !strcmp(k, "count") ? &e.count : !strcmp(k, "bytes") ? &e.bytes : !strcmp(k, "crc") ? &e.crc : nullptr;
-    if (num && isdigit((unsigned char)*p)) *num = strtoul(p, (char **)&p, 10);
+    if (num) ParseMin::num(p, 10, 10, *num);
     return true;
   });
 }
@@ -196,22 +194,15 @@ static void parseIndex() {
   const char *p = js;
   bool ok = JsonMin::object(p, [](const char *k, const char *&p) {
     if (strcmp(k, "lists")) return true;
-    if (*p++ != '[') return false;
-    for (;;) {
-      ws(p);
-      if (*p == ']') {
-        p++;
-        return true;
-      }
+    return JsonMin::array(p, [](const char *&p) {
       Meta e{};
       if (!readEntry(p, e)) return false;
       if (!strcmp(e.id, ID)) {
         if (!e.name[0]) strlcpy(e.name, ID, sizeof(e.name));
         s_meta = e;
       }
-      ws(p);
-      if (*p == ',') p++;
-    }
+      return true;
+    });
   });
   free(js);
   LOGI("list", "index.json %s", ok ? "ok" : "malformed");
@@ -251,7 +242,7 @@ void begin() {
     loadBin();
     s_checkDue = true;
   } else {
-    LittleFS.remove(PATH_BIN);                        // a list that is off keeps no file
+    fsRemove(PATH_BIN);                                 // a list that is off keeps no file
   }
   fsChanged();
 }
@@ -266,8 +257,7 @@ uint32_t setEnabled(bool on) {
     if (s_run != RUN_INDEX) s_checkDue = true;      // a running index job already brings the news
   } else {
     swapHashes(nullptr, 0);
-    LittleFS.remove(PATH_BIN);
-    fsChanged();
+    fsRemove(PATH_BIN);
     s_state = OFF;
     LOGI("list", "off, free %u KB", (unsigned)freeKb());
   }
@@ -310,14 +300,13 @@ static void indexDone() {
 static void fileDone() {
   using namespace NetFetch;
   if (s_state == OFF) {                               // switched off during the download
-    LittleFS.remove(PATH_TMP);
-    return fsChanged();
+    fsRemove(PATH_TMP);
+    return;
   }
   if (s_job.state != DONE) return finish(s_job.err, &s_job);   // NetFetch deleted the partial file
   Err e = load(PATH_TMP, true);                       // deletes a bad file
   if (e != E_NONE) {
-    LittleFS.remove(PATH_TMP);
-    fsChanged();
+    fsRemove(PATH_TMP);
     return finish(e == E_MEM ? E_FS : e);             // retry the download in an hour; the old data stays
   }
   if (!fsReplace(PATH_TMP, PATH_BIN)) return finish(E_FS);
@@ -362,8 +351,7 @@ void loop() {
   // With too little RAM for TLS, start() refuses the job. Then the file must stay.
   if (s_hs && (s_meta.bytes + 1023) / 1024 > freeKb() &&
       heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= NetFetch::MIN_HEAP) {
-    LittleFS.remove(PATH_BIN);
-    fsChanged();
+    fsRemove(PATH_BIN);
   }
   startJob(RUN_FILE, LISTS_BASE "p5.bin", PATH_TMP, (size_t)freeKb() * 1024);
 }
